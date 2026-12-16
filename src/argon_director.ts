@@ -1,7 +1,7 @@
-import { callGeminiArgon } from "./argon_sculptor";
-import { checkIslandContentPolicy } from "./content_policy";
-import { sanitizeLiveFeed } from "./live_feeds";
-import { redactSecrets, safeLogWarn, sanitizePlainText } from "./security";
+import { callGeminiArgon } from "./argon_sculptor.js";
+import { checkIslandContentPolicy } from "./content_policy.js";
+import { sanitizeLiveFeed } from "./live_feeds.js";
+import { redactSecrets, safeLogWarn, sanitizePlainText } from "./security.js";
 import type {
   BlueprintAmendment,
   CreationBehavior,
@@ -18,19 +18,19 @@ import type {
   WorldStateSnapshot,
   WorldTerrainZone,
   WorldVillager,
-} from "./types";
+} from "./types.js";
 import {
   detectPathCrossings,
   distPointToPolyline2D,
   inferContextualRoadKind,
   sampleCatmullRom2D,
   uncrossPolyline2D,
-} from "./voxel_audit";
+} from "./voxel_audit.js";
 import {
   getCreationFootprintRadius,
   getWorldVoxelSize,
   sanitizeBlueprintAmendment,
-} from "./voxel_dsl";
+} from "./voxel_dsl.js";
 import {
   analyzeWorldTrafficCongestion,
   chooseLeastCongestedRoad,
@@ -40,8 +40,8 @@ import {
   sanitizeWanderTargetsForWorld,
   shouldCreationFaceRoad,
   snapAngleToSimCityGrid,
-} from "./town_planner";
-import type { CompanionVehicleArchetype } from "./world_landmarks_v16";
+} from "./town_planner.js";
+import type { CompanionVehicleArchetype } from "./world_landmarks_v16.js";
 
 export const CITY_SIGN_POS: [number, number] = [3.8, -10.8];
 

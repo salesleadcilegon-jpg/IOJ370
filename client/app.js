@@ -3603,29 +3603,109 @@ window.__geminIslandMp = mpClient;
 
 let worldFetchInFlight = null;
 
-async function fetchWorldFromGasFallback() {
-  const gasUrl = getAppsScriptConfigUrl();
-  if (!gasUrl) return null;
+async function fetchStaticSeedWorld() {
   const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = ac ? setTimeout(() => ac.abort(), 10000) : null;
+  const timer = ac ? setTimeout(() => ac.abort(), 8000) : null;
   try {
-    const res = await fetch(`${gasUrl}?action=api`, {
-      method: "GET",
-      redirect: "follow",
+    const res = await fetch("/world-seed.json", {
+      cache: "force-cache",
       ...(ac ? { signal: ac.signal } : {}),
     });
     if (!res.ok) return null;
-    const gas = await readJsonResponseSafe(res);
-    if (!gas || !gas.ok) return null;
+    const data = await readJsonResponseSafe(res);
+    return data && Array.isArray(data.creations) ? data : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function fetchWorldFromGasFallback() {
+  const gasUrl = getAppsScriptConfigUrl();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), 10000) : null;
+  try {
+    const seedPromise = worldData?.creations?.length > 0 ? Promise.resolve(worldData) : fetchStaticSeedWorld();
+    const gasPromise = gasUrl
+      ? fetch(`${gasUrl}?action=api`, {
+          method: "GET",
+          redirect: "follow",
+          ...(ac ? { signal: ac.signal } : {}),
+        })
+          .then((res) => (res.ok ? readJsonResponseSafe(res) : null))
+          .catch(() => null)
+      : Promise.resolve(null);
+
+    const [seedBase, gasRaw] = await Promise.all([seedPromise, gasPromise]);
+    const gas = gasRaw && gasRaw.ok ? gasRaw : null;
+    if (!seedBase && !gas) return null;
+
+    const baseWorld = seedBase || {
+      creations: [],
+      paths: [],
+      props: [],
+      terrainZones: [],
+      villagers: [],
+    };
+    if (!gas) {
+      return baseWorld;
+    }
+
     const accts = Array.isArray(gas.accounts) ? gas.accounts : [];
     const stats = gas.smtStatsByNik && typeof gas.smtStatsByNik === "object" ? gas.smtStatsByNik : {};
     const names = [];
     for (const a of accts) {
       if (a?.name) names.push(a.name);
     }
-    const existingVillagers = worldData?.villagers || [];
+
+    const applyStatToAccount = (acct, fallbackName = "") => {
+      if (!acct) return acct;
+      const nik = String(acct.nik || "").trim();
+      const st = stats[nik];
+      const nextDept = gas.deptSalesByNik?.[nik] || st?.deptSales || acct.deptSales || {};
+      if (!st) {
+        return {
+          ...acct,
+          deptSales: nextDept,
+          weeklyTargets: Array.isArray(gas.weeklyTargets) && gas.weeklyTargets.length > 0 ? gas.weeklyTargets : acct.weeklyTargets,
+        };
+      }
+      return {
+        ...acct,
+        name: acct.name || st.name || fallbackName || nik,
+        furnipro: st.furnipro ?? acct.furnipro ?? null,
+        commser: st.commser ?? acct.commser ?? null,
+        furniture: st.furniture ?? acct.furniture ?? null,
+        accessoris: st.accessoris ?? acct.accessoris ?? null,
+        photoUrl: st.photoUrl ?? acct.photoUrl ?? null,
+        weeks: Array.isArray(st.weeks) && st.weeks.length > 0 ? st.weeks : acct.weeks || [],
+        weeklyTargets:
+          Array.isArray(st.weeklyTargets) && st.weeklyTargets.length > 0
+            ? st.weeklyTargets
+            : Array.isArray(gas.weeklyTargets) && gas.weeklyTargets.length > 0
+              ? gas.weeklyTargets
+              : acct.weeklyTargets || [],
+        totalWeeklySales: st.totalWeeklySales ?? acct.totalWeeklySales ?? 0,
+        activeWeeksCount: st.activeWeeksCount ?? acct.activeWeeksCount ?? 0,
+        bestWeekLabel: st.bestWeekLabel ?? acct.bestWeekLabel ?? null,
+        bestWeekSales: st.bestWeekSales ?? acct.bestWeekSales ?? 0,
+        deptSales: nextDept,
+      };
+    };
+
+    const existingVillagers = Array.isArray(baseWorld.villagers) ? baseWorld.villagers : [];
     const villagers = existingVillagers.length > 0
-      ? existingVillagers
+      ? existingVillagers.map((v) => {
+          const nik = String(v?.smtAccount?.nik || "").trim();
+          const avatarOverride = nik ? gas.avatars?.[nik] : null;
+          const nextAcct = applyStatToAccount(v.smtAccount, v.name);
+          return {
+            ...v,
+            ...(avatarOverride ? { avatar: avatarOverride } : {}),
+            ...(nextAcct ? { smtAccount: nextAcct } : {}),
+          };
+        })
       : accts.map((a, idx) => {
           const nik = String(a.nik || "").trim();
           const st = stats[nik] || {};
@@ -3654,20 +3734,47 @@ async function fetchWorldFromGasFallback() {
             },
           };
         });
+
+    const creations = (Array.isArray(baseWorld.creations) ? baseWorld.creations : []).map((c) => {
+      if (!c?.smtAccount) return c;
+      const nextAcct = applyStatToAccount(c.smtAccount, c.name);
+      const totalRp = new Intl.NumberFormat("id-ID").format(Number(nextAcct?.totalWeeklySales || 0));
+      const desc = `NIK ${nextAcct.nik} · Furnipro ${nextAcct.furnipro ?? 0} · Total Week Sales Rp ${totalRp}`;
+      return {
+        ...c,
+        description: desc,
+        smtAccount: nextAcct,
+        behavior:
+          c.behavior?.type === "landmark"
+            ? { ...c.behavior, statusLine: desc }
+            : c.behavior,
+      };
+    });
+
     return {
-      ...(worldData || { creations: [], paths: [], props: [], terrainZones: [] }),
-      islandTitle: gas.islandName || "ISLAND OF J370",
+      ...baseWorld,
+      creations,
+      islandTitle: gas.islandName || baseWorld.islandTitle || "ISLAND OF J370",
       villagers,
-      smtTargets: Array.isArray(gas.deptTargets) ? gas.deptTargets : worldData?.smtTargets || [],
-      smtMainTargets: Array.isArray(gas.smtMainTargets) ? gas.smtMainTargets : worldData?.smtMainTargets || [],
-      weeklyTargets: Array.isArray(gas.weeklyTargets) ? gas.weeklyTargets : worldData?.weeklyTargets || [],
-      topPerformers: Array.isArray(gas.topPerformers) ? gas.topPerformers : worldData?.topPerformers || [],
-      managerResume: gas.managerResume || worldData?.managerResume || null,
-      furniproTarget: gas.furniproTarget || 40,
-      commserTarget: gas.commserTarget || 1000000,
-      announcement: gas.announcement ?? null,
+      smtTargets: Array.isArray(gas.deptTargets) && gas.deptTargets.length > 0 ? gas.deptTargets : baseWorld.smtTargets || [],
+      smtMainTargets:
+        Array.isArray(gas.smtMainTargets) && gas.smtMainTargets.length > 0
+          ? gas.smtMainTargets
+          : baseWorld.smtMainTargets || [],
+      weeklyTargets:
+        Array.isArray(gas.weeklyTargets) && gas.weeklyTargets.length > 0
+          ? gas.weeklyTargets
+          : baseWorld.weeklyTargets || [],
+      topPerformers:
+        Array.isArray(gas.topPerformers) && gas.topPerformers.length > 0
+          ? gas.topPerformers
+          : baseWorld.topPerformers || [],
+      managerResume: gas.managerResume || baseWorld.managerResume || null,
+      furniproTarget: gas.furniproTarget || baseWorld.furniproTarget || 40,
+      commserTarget: gas.commserTarget || baseWorld.commserTarget || 1000000,
+      announcement: gas.announcement ?? baseWorld.announcement ?? null,
       managerSetupRequired: gas.managerConfigured === false,
-      smtLoginNames: names,
+      smtLoginNames: names.length > 0 ? names : baseWorld.smtLoginNames || [],
     };
   } catch {
     return null;
@@ -3680,7 +3787,7 @@ async function fetchWorldSnapshot(isInitial = false) {
   if (worldFetchInFlight) return worldFetchInFlight;
 
   const run = (async () => {
-    const maxAttempts = isInitial ? 3 : 1;
+    const maxAttempts = isInitial ? 2 : 1;
     let lastErr = null;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -3706,17 +3813,18 @@ async function fetchWorldSnapshot(isInitial = false) {
           }
         }
         lastErr = new Error(`HTTP ${res.status}`);
+        if (res.status >= 500) break;
       } catch (err) {
         lastErr = err;
       } finally {
         if (timer) clearTimeout(timer);
       }
       if (attempt < maxAttempts - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+        await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
       }
     }
 
-    if (isInitial && !worldData) {
+    if (isInitial && (!worldData || !worldData.creations?.length)) {
       const gasWorld = await fetchWorldFromGasFallback();
       if (gasWorld) {
         lastAnnouncementKey = getAnnouncementKey(gasWorld.announcement || null);

@@ -5,10 +5,10 @@ import type {
   WorldProp,
   WorldTerrainZone,
   WorldVillager,
-} from "./types";
-import { ensureSafeCommunityBuildings } from "./safe_community_buildings";
-import { ensureSafeCommunityBuildingsBatch2 } from "./safe_community_buildings_batch2";
-import { normalizeAndGroundBlueprint } from "./voxel_dsl";
+} from "./types.js";
+import { ensureSafeCommunityBuildings } from "./safe_community_buildings.js";
+import { ensureSafeCommunityBuildingsBatch2 } from "./safe_community_buildings_batch2.js";
+import { normalizeAndGroundBlueprint } from "./voxel_dsl.js";
 
 export const QUARRY_BOTANICAL_GARDEN_ID = "c-quarry-botanical-garden";
 

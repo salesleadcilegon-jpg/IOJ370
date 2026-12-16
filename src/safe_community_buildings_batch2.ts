@@ -1,6 +1,6 @@
-import type { SafeBuildingPlacementSpec } from "./safe_community_buildings";
-import type { VoxelBlueprint, WorldCreation, WorldPath } from "./types";
-import { normalizeAndGroundBlueprint } from "./voxel_dsl";
+import type { SafeBuildingPlacementSpec } from "./safe_community_buildings.js";
+import type { VoxelBlueprint, WorldCreation, WorldPath } from "./types.js";
+import { normalizeAndGroundBlueprint } from "./voxel_dsl.js";
 
 function buildNaturalHistoryMuseumBlueprint(): VoxelBlueprint {
   return normalizeAndGroundBlueprint(

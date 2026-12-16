@@ -1,5 +1,5 @@
-import { sanitizePlainText } from "./security";
-import type { LiveFeedKind, LiveFeedReading, LiveFeedSpec } from "./types";
+import { sanitizePlainText } from "./security.js";
+import type { LiveFeedKind, LiveFeedReading, LiveFeedSpec } from "./types.js";
 
 const FEED_KINDS: Record<LiveFeedKind, true> = {
   weather: true,

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
-import { sanitizePlainText } from "./security";
+import { sanitizePlainText } from "./security.js";
 import type {
   ManagerAnnouncement,
   ManagerMix8020Item,
@@ -13,7 +13,7 @@ import type {
   SmtMainTarget,
   SmtWeeklySalesEntry,
   TopSmtPerformer,
-} from "./types";
+} from "./types.js";
 
 export const ISLAND_LOGO_TITLE = "ISLAND OF J370";
 export const DEFAULT_SPREADSHEET_ID = "1IYmMuAvt0JItSuyYkU1gHkAqxPUvssrznUNp06JBg38";

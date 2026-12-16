@@ -1,4 +1,4 @@
-import { checkIslandContentPolicy } from "./content_policy";
+import { checkIslandContentPolicy } from "./content_policy.js";
 import {
   buildGeminiModelCascade,
   callGeminiWithFallbacks,
@@ -6,17 +6,17 @@ import {
   extractJsonObject,
   type GeminiAttemptRecord,
   type GeminiCallMode,
-} from "./gemini_models";
-import { redactSecrets, safeLogError, safeLogWarn, sanitizePlainText } from "./security";
-import type { VoxelBlueprint } from "./types";
+} from "./gemini_models.js";
+import { redactSecrets, safeLogError, safeLogWarn, sanitizePlainText } from "./security.js";
+import type { VoxelBlueprint } from "./types.js";
 import {
   auditBlueprintOverlaps,
   autoRepairBlueprintOverlaps,
   formatAuditFeedbackForArgon,
-} from "./voxel_audit";
-import { type CriticReviewResult, reviewBlueprintWithCritic } from "./voxel_critic";
-import { normalizeAndGroundBlueprint } from "./voxel_dsl";
-import { normalizeFactualDescription } from "./town_planner";
+} from "./voxel_audit.js";
+import { type CriticReviewResult, reviewBlueprintWithCritic } from "./voxel_critic.js";
+import { normalizeAndGroundBlueprint } from "./voxel_dsl.js";
+import { normalizeFactualDescription } from "./town_planner.js";
 
 export { buildGeminiModelCascade, extractJsonObject };
 

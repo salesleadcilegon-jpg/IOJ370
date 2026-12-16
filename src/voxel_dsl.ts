@@ -1,6 +1,6 @@
-import { sanitizeLiveFeed } from "./live_feeds";
-import { sanitizePlainText } from "./security";
-import { autoRepairBlueprintOverlaps } from "./voxel_audit";
+import { sanitizeLiveFeed } from "./live_feeds.js";
+import { sanitizePlainText } from "./security.js";
+import { autoRepairBlueprintOverlaps } from "./voxel_audit.js";
 import type {
   BlueprintAmendment,
   BlueprintCriticReview,
@@ -12,7 +12,7 @@ import type {
   VoxelOp,
   VoxelPart,
   VoxelPartKind,
-} from "./types";
+} from "./types.js";
 
 export const VOX_PALETTE: Record<string, string> = {
   grass: "#86c864",

@@ -1,5 +1,5 @@
 import nodeCrypto from "node:crypto";
-import type { AppEnv } from "./env_types";
+import type { AppEnv } from "./env_types.js";
 
 const ALLOWED_STATIC_ORIGINS = new Set([
   "https://aistudio.google.com",

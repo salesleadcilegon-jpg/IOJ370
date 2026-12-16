@@ -1,4 +1,4 @@
-import { ISLAND_LOGO_TITLE, loadSmtDashboardData } from "./smt_data";
+import { ISLAND_LOGO_TITLE, loadSmtDashboardData } from "./smt_data.js";
 import type {
   SmtAccountProfile,
   SmtAvatarAppearance,
@@ -10,8 +10,8 @@ import type {
   WorldStateSnapshot,
   WorldTerrainZone,
   WorldVillager,
-} from "./types";
-import { normalizeAndGroundBlueprint } from "./voxel_dsl";
+} from "./types.js";
+import { normalizeAndGroundBlueprint } from "./voxel_dsl.js";
 
 interface BuildingTheme {
   wall: string;

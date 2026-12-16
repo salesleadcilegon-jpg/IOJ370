@@ -4,10 +4,10 @@ import path from "node:path";
 import stream from "node:stream";
 import url from "node:url";
 import { createServer as createViteServer } from "vite";
-import { handleApiRequest } from "./src/api_handler";
-import { resolveRuntimeEnv } from "./src/env_types";
-import { MultiplayerHub } from "./src/multiplayer_hub";
-import { WorldStore } from "./src/world_store";
+import { handleApiRequest } from "./src/api_handler.js";
+import { resolveRuntimeEnv } from "./src/env_types.js";
+import { MultiplayerHub } from "./src/multiplayer_hub.js";
+import { WorldStore } from "./src/world_store.js";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;

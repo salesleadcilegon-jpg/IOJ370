@@ -1,8 +1,8 @@
-import { checkIslandContentPolicy } from "./content_policy";
-import type { AppEnv } from "./env_types";
-import { resolveWorldLiveFeeds } from "./live_feeds";
-import { chooseMoveWithGeminiFlashLite, validateMinigameRequest } from "./minigame_ai";
-import type { MultiplayerHub } from "./multiplayer_hub";
+import { checkIslandContentPolicy } from "./content_policy.js";
+import type { AppEnv } from "./env_types.js";
+import { resolveWorldLiveFeeds } from "./live_feeds.js";
+import { chooseMoveWithGeminiFlashLite, validateMinigameRequest } from "./minigame_ai.js";
+import type { MultiplayerHub } from "./multiplayer_hub.js";
 import {
   buildSecurityHeaders,
   readBoundedJsonBody,
@@ -13,11 +13,11 @@ import {
   validateImageDataUrl,
   verifyMutationSecurity,
   verifySmtAuthToken,
-} from "./security";
-import { buildProjectDeployZip } from "./project_bundle";
-import { loadSmtDashboardData } from "./smt_data";
-import type { TrafficIncidentReason } from "./types";
-import type { WorldStore } from "./world_store";
+} from "./security.js";
+import { buildProjectDeployZip } from "./project_bundle.js";
+import { loadSmtDashboardData } from "./smt_data.js";
+import type { TrafficIncidentReason } from "./types.js";
+import type { WorldStore } from "./world_store.js";
 
 const minigameBuckets = new Map<string, { windowStart: number; count: number }>();
 function allowMinigameMove(ipHash: string): boolean {

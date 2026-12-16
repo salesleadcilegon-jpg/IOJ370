@@ -1,5 +1,5 @@
-import type { VoxelBlueprint, WorldCreation, WorldPath } from "./types";
-import { normalizeAndGroundBlueprint } from "./voxel_dsl";
+import type { VoxelBlueprint, WorldCreation, WorldPath } from "./types.js";
+import { normalizeAndGroundBlueprint } from "./voxel_dsl.js";
 
 export interface SafeBuildingPlacementSpec {
   id: string;

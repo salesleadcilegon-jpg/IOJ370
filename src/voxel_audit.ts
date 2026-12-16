@@ -8,15 +8,15 @@ import type {
   WorldCreation,
   WorldPath,
   WorldProp,
-} from "./types";
+} from "./types.js";
 import {
   applySimOps,
   detectBlueprintFrontAngle,
   getCreationFootprintRadius,
   SimVox,
   translateOp,
-} from "./voxel_dsl";
-import { computeIntelligentBuildingYaw } from "./town_planner";
+} from "./voxel_dsl.js";
+import { computeIntelligentBuildingYaw } from "./town_planner.js";
 
 export interface PartOverlapReport {
   partIndex: number;

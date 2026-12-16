@@ -1,4 +1,4 @@
-import type { WorldCreation, WorldPath, WorldProp } from "./types";
+import type { WorldCreation, WorldPath, WorldProp } from "./types.js";
 
 export type PolicyViolationCategory =
   | "anti_ai_or_datacentre"

@@ -1,5 +1,5 @@
-import type { VoxelBlueprint } from "./types";
-import { normalizeAndGroundBlueprint } from "./voxel_dsl";
+import type { VoxelBlueprint } from "./types.js";
+import { normalizeAndGroundBlueprint } from "./voxel_dsl.js";
 
 export type CompanionVehicleArchetype =
   | "mining_dump_truck"

@@ -1,8 +1,8 @@
 import zlib from "node:zlib";
-import { callGeminiWithFallbacks } from "./gemini_models";
-import { sanitizePlainText } from "./security";
-import type { VoxelBlueprint } from "./types";
-import { rasterizeCompleteBlueprint, VOX_PALETTE } from "./voxel_dsl";
+import { callGeminiWithFallbacks } from "./gemini_models.js";
+import { sanitizePlainText } from "./security.js";
+import type { VoxelBlueprint } from "./types.js";
+import { rasterizeCompleteBlueprint, VOX_PALETTE } from "./voxel_dsl.js";
 
 export interface CriticReviewResult {
   approved: boolean;

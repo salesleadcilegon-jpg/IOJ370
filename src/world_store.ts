@@ -12,15 +12,15 @@ import {
   needsMobilityAmendment,
   weaveWorldCronWithArgon,
   type WorldPatch,
-} from "./argon_director";
-import { sculptWithArgon } from "./argon_sculptor";
+} from "./argon_director.js";
+import { sculptWithArgon } from "./argon_sculptor.js";
 import {
   checkIslandContentPolicy,
   DISALLOWED_CREATION_IDS,
   filterWorldCollectionsByPolicy,
   isCreationAllowedOnIsland,
-} from "./content_policy";
-import type { AppEnv } from "./env_types";
+} from "./content_policy.js";
+import type { AppEnv } from "./env_types.js";
 import {
   type BuildComplexityBucket,
   type BuildEtaTelemetrySummary,
@@ -30,8 +30,8 @@ import {
   estimateMultiSlotQueueEtaMs,
   estimateRemainingBuildMs,
   summarizeTelemetryStats,
-} from "./eta_estimator";
-import { buildGeminiModelCascade } from "./gemini_models";
+} from "./eta_estimator.js";
+import { buildGeminiModelCascade } from "./gemini_models.js";
 import {
   formatDayKeyInTz,
   hashManagerPasscode,
@@ -40,7 +40,7 @@ import {
   safeLogError,
   sanitizePlainText,
   verifyManagerPasscodeHash,
-} from "./security";
+} from "./security.js";
 import {
   computeManagerResumeAndTop3,
   fetchLiveSmtFromAppsScript,
@@ -56,8 +56,8 @@ import {
   smtNamesMatch,
   verifyManagerViaAppsScript,
   verifySmtViaAppsScript,
-} from "./smt_data";
-import { buildSeedWorld } from "./seed_world";
+} from "./smt_data.js";
+import { buildSeedWorld } from "./seed_world.js";
 import {
   analyzeWorldTrafficCongestion,
   chooseLeastCongestedRoad,
@@ -69,7 +69,7 @@ import {
   nudgeWanderPointClearOfWorld,
   resolveTrafficIncidentsWithObserver,
   sanitizeWanderTargetsForWorld,
-} from "./town_planner";
+} from "./town_planner.js";
 import type {
   BuildQueueJobInfo,
   IslandVenueId,
@@ -88,7 +88,7 @@ import type {
   WorldStateSnapshot,
   WorldTerrainZone,
   WorldVillager,
-} from "./types";
+} from "./types.js";
 import {
   auditAndRepairWorldSpatial,
   auditBlueprintOverlaps,
@@ -96,13 +96,13 @@ import {
   detectPathCrossings,
   distPointToPolyline2D,
   sampleCatmullRom2D,
-} from "./voxel_audit";
+} from "./voxel_audit.js";
 import {
   applyBlueprintAmendment,
   getCreationFootprintRadius,
   normalizeAndGroundBlueprint,
-} from "./voxel_dsl";
-import { buildCompanionVehicleBlueprint } from "./world_landmarks_v16";
+} from "./voxel_dsl.js";
+import { buildCompanionVehicleBlueprint } from "./world_landmarks_v16.js";
 
 const MAX_CONCURRENT_SCULPTS = 3;
 const MAX_QUEUE_DEPTH = 40;

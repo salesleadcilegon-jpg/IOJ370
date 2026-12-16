@@ -1,9 +1,9 @@
 import stream from "node:stream";
-import { handleApiRequest } from "../src/api_handler";
-import { resolveRuntimeEnv } from "../src/env_types";
-import { MultiplayerHub } from "../src/multiplayer_hub";
-import { safeLogError } from "../src/security";
-import { WorldStore } from "../src/world_store";
+import { handleApiRequest } from "../src/api_handler.js";
+import { resolveRuntimeEnv } from "../src/env_types.js";
+import { MultiplayerHub } from "../src/multiplayer_hub.js";
+import { safeLogError } from "../src/security.js";
+import { WorldStore } from "../src/world_store.js";
 
 type NodeReq = {
   method?: string;
@@ -30,7 +30,7 @@ function getBackendSingletons() {
     const hub = cachedHub;
     cachedStore = new WorldStore({
       getEnv: () => resolveRuntimeEnv(),
-      onBroadcast: (payload) => {
+      onBroadcast: (payload: unknown) => {
         hub.broadcastWorldEvent(payload);
       },
     });
@@ -99,7 +99,7 @@ export default async function handler(req: NodeReq, res: NodeRes): Promise<void>
     const webRes = await handleApiRequest(webReq, env, worldStore, mpHub);
 
     res.statusCode = webRes.status;
-    webRes.headers.forEach((value, key) => {
+    webRes.headers.forEach((value: string, key: string) => {
       if (key.toLowerCase() === "set-cookie") return;
       res.setHeader(key, value);
     });

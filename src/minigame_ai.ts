@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import { extractJsonObject, isHydrogenModel, parseModelList } from "./gemini_models";
-import { redactSecrets, safeLogWarn, sanitizePlainText } from "./security";
+import { extractJsonObject, isHydrogenModel, parseModelList } from "./gemini_models.js";
+import { redactSecrets, safeLogWarn, sanitizePlainText } from "./security.js";
 
 export const DEFAULT_FLASH_LITE_MODELS = [
   "hydrogen-l",

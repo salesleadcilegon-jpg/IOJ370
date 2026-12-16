@@ -1,6 +1,6 @@
 import nodeCrypto from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
-import { redactSecrets, safeLogWarn } from "./security";
+import { redactSecrets, safeLogWarn } from "./security.js";
 
 export function createGeminiSdkClient(apiKey?: string): GoogleGenAI {
   const resolvedKey = apiKey?.trim() || process.env.GEMINI_API_KEY?.trim() || "";

@@ -8,9 +8,9 @@ import type {
   WorldPath,
   WorldProp,
   WorldStateSnapshot,
-} from "./types";
-import { distPointToPolyline2D, OUTER_RING_ROAD_POINTS, sampleCatmullRom2D } from "./voxel_audit";
-import { detectBlueprintFrontAngle, getCreationFootprintRadius } from "./voxel_dsl";
+} from "./types.js";
+import { distPointToPolyline2D, OUTER_RING_ROAD_POINTS, sampleCatmullRom2D } from "./voxel_audit.js";
+import { detectBlueprintFrontAngle, getCreationFootprintRadius } from "./voxel_dsl.js";
 
 export function ensureOuterRingRoad(paths: WorldPath[]): boolean {
   if (paths.some((p) => p.id === "path-outer-ring")) return false;

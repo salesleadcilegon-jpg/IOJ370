@@ -11,7 +11,7 @@ interface UpgradeSocket {
   write(chunk: string | Uint8Array): boolean;
   destroy(): void;
 }
-import { verifyWebSocketOrigin } from "./security";
+import { verifyWebSocketOrigin } from "./security.js";
 import type {
   MultiplayerAnim,
   MultiplayerAppearance,
@@ -21,7 +21,7 @@ import type {
   MultiplayerPose,
   MultiplayerServerMessage,
   MultiplayerSocketAttachment,
-} from "./types";
+} from "./types.js";
 
 const MP_MAX_WS_BYTES = 2048;
 const MP_STALE_TIMEOUT_MS = 120_000;
