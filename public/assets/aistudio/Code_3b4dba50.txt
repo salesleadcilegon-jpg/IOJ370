@@ -1,0 +1,625 @@
+/**
+ * ISLAND OF J370 - Google Apps Script Backend (Code.gs)
+ * Spreadsheet: DASHBOARD SMT J370
+ */
+
+const SPREADSHEET_ID = '1IYmMuAvt0JItSuyYkU1gHkAqxPUvssrznUNp06JBg38';
+
+const SPECIAL_TARGETS = {
+  FURNIPRO: 40,
+  COMMSER: 1000000
+};
+
+const SHEET_ALIASES = {
+  API_MASTER: ['API_MASTER', 'APIMASTER'],
+  DATA_AKUN: ['DATA AKUN', 'DATA_AKUN', 'DATAKUN'],
+  AKUN_MGR: ['AKUN MGR', 'AKUN_MGR', 'AKUNMGR'],
+  MASTER_PENJUALAN: ['MASTER PENJUALAN SMT', 'MASTER_PENJUALAN_SMT', 'MASTER PENJUALAN'],
+  TARGET_DEPT: ['TARGET DEPT', 'TARGET_DEPT', 'TARGETDEPT'],
+  TARGET_WEEKLY: ['TARGET WEEKLY', 'TARGET_WEEKLY', 'TARGETWEEKLY'],
+  AVATAR_CUSTOM: ['AVATAR_CUSTOM', 'AVATAR CUSTOM'],
+  LOGO: ['LOGO']
+};
+
+function doGet(e) {
+  return handleRequest_(e, 'GET');
+}
+
+function doPost(e) {
+  return handleRequest_(e, 'POST');
+}
+
+function handleRequest_(e, method) {
+  try {
+    const params = parseRequestParams_(e);
+    const route = String(params.route || params.path || '').toLowerCase().trim();
+    let action = String(params.action || '').toLowerCase().trim();
+
+    if (!action && route) {
+      if (route.indexOf('world') !== -1) action = 'world';
+      else if (route.indexOf('smt/login') !== -1 || route.indexOf('login') !== -1) action = 'smt_login';
+      else if (route.indexOf('smt/avatar') !== -1 || route.indexOf('avatar') !== -1) action = 'save_avatar';
+      else if (route.indexOf('manager/setup') !== -1) action = 'manager_setup';
+      else if (route.indexOf('manager/login') !== -1) action = 'manager_login';
+      else if (route.indexOf('announcement') !== -1) action = 'announcement';
+    }
+    if (!action) action = 'world';
+
+    let result;
+    switch (action) {
+      case 'ping':
+        result = {
+          ok: true,
+          status: 'ok',
+          method: method,
+          timestamp: new Date().toISOString(),
+          furniproTarget: SPECIAL_TARGETS.FURNIPRO,
+          commserTarget: SPECIAL_TARGETS.COMMSER
+        };
+        break;
+
+      case 'world':
+      case 'dashboard':
+        result = buildWorldPayload_();
+        break;
+
+      case 'smt_login':
+        result = handleSmtLogin_(params);
+        break;
+
+      case 'manager_setup':
+        result = handleManagerSetup_(params);
+        break;
+
+      case 'manager_login':
+        result = handleManagerLogin_(params);
+        break;
+
+      case 'save_avatar':
+      case 'avatar':
+        result = handleSaveAvatar_(params);
+        break;
+
+      case 'announcement':
+        result = handleAnnouncement_(params, method);
+        break;
+
+      default:
+        result = {
+          ok: false,
+          error: 'Aksi tidak dikenali: ' + action
+        };
+    }
+
+    return ContentService
+      .createTextOutput(JSON.stringify(result))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({
+        ok: false,
+        error: err && err.message ? err.message : String(err)
+      }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function parseRequestParams_(e) {
+  const out = {};
+  if (e && e.parameter) {
+    Object.keys(e.parameter).forEach(function (k) {
+      out[k] = e.parameter[k];
+    });
+  }
+  if (e && e.postData && e.postData.contents) {
+    try {
+      const body = JSON.parse(e.postData.contents);
+      if (body && typeof body === 'object') {
+        Object.keys(body).forEach(function (k) {
+          out[k] = body[k];
+        });
+      }
+    } catch (_) {
+      // Abaikan body non-JSON
+    }
+  }
+  return out;
+}
+
+function findSheetFlexible_(ss, aliases) {
+  const sheets = ss.getSheets();
+  const normMap = {};
+  sheets.forEach(function (sh) {
+    const key = normalizeKey_(sh.getName());
+    if (!normMap[key]) normMap[key] = sh;
+  });
+
+  const list = Array.isArray(aliases) ? aliases : [aliases];
+  for (let i = 0; i < list.length; i++) {
+    const k = normalizeKey_(list[i]);
+    if (normMap[k]) return normMap[k];
+  }
+  for (let i = 0; i < list.length; i++) {
+    const k = normalizeKey_(list[i]);
+    for (let j = 0; j < sheets.length; j++) {
+      const ck = normalizeKey_(sheets[j].getName());
+      if (ck.indexOf(k) !== -1 || k.indexOf(ck) !== -1) return sheets[j];
+    }
+  }
+  return null;
+}
+
+function normalizeKey_(v) {
+  return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function cleanNik_(v) {
+  return String(v || '').replace(/\D/g, '').trim();
+}
+
+function toNum_(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  if (v === null || v === undefined || v === '') return 0;
+  let s = String(v).trim();
+  if (!s || s === '#N/A' || s === '-' || s.toUpperCase() === 'NA') return 0;
+  s = s.replace(/%/g, '').replace(/\s+/g, '');
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
+    s = s.replace(/\./g, '').replace(',', '.');
+  } else if (/^-?\d+,\d+$/.test(s)) {
+    s = s.replace(',', '.');
+  } else {
+    s = s.replace(/,/g, '');
+  }
+  const n = Number(s);
+  return isFinite(n) ? n : 0;
+}
+
+function buildWorldPayload_() {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const avatarsByNik = readAvatars_(ss);
+  const smtTargets = readSmtTargets_(ss);
+  const masterPenjualan = readMasterPenjualan_(ss);
+  const dataAkun = readDataAkun_(ss);
+  const apiMaster = readApiMaster_(ss);
+  const logoUrl = readLogo_(ss, apiMaster.parameters.LOGO_URL);
+  const announcement = getAnnouncement_();
+  const managerSetupRequired = !getManagerPasscodeHash_();
+
+  const allNiks = {};
+  Object.keys(dataAkun).forEach(function (k) { allNiks[k] = true; });
+  Object.keys(apiMaster.rowsByNik).forEach(function (k) { allNiks[k] = true; });
+  Object.keys(masterPenjualan.byNik).forEach(function (k) { allNiks[k] = true; });
+
+  const nikList = Object.keys(allNiks);
+  const villagers = [];
+  const creations = [
+    {
+      id: 'pusat-informasi-j370',
+      name: 'Gedung Pusat Informasi J370',
+      description: 'Titik kumpul Area Tengah, info Manager & kalkulator J370.',
+      behavior: { statusLine: 'Area Tengah · Pusat Informasi J370' }
+    }
+  ];
+
+  nikList.forEach(function (nik, idx) {
+    const akun = dataAkun[nik] || {};
+    const apiRow = apiMaster.rowsByNik[nik] || {};
+    const salesRow = masterPenjualan.byNik[nik] || {};
+    const name = akun.name || apiRow.name || salesRow.name || ('SMT ' + nik);
+    const villagerId = 'smt-villager-' + nik;
+    const buildingId = 'smt-building-' + nik;
+
+    const weeks = Array.isArray(apiRow.weeks) && apiRow.weeks.length === 6
+      ? apiRow.weeks
+      : [1, 2, 3, 4, 5, 6].map(function (w) { return { label: 'W' + w, sales: 0 }; });
+
+    let activeWeeksCount = 0;
+    let bestWeekLabel = '';
+    let bestWeekVal = 0;
+    let totalWeeklySales = 0;
+
+    weeks.forEach(function (w) {
+      const s = toNum_(w.sales);
+      totalWeeklySales += s;
+      if (s > 0) activeWeeksCount += 1;
+      if (s > bestWeekVal) {
+        bestWeekVal = s;
+        bestWeekLabel = w.label;
+      }
+    });
+
+    const smtAccount = {
+      nik: nik,
+      name: name,
+      displayName: name,
+      villagerId: villagerId,
+      buildingId: buildingId,
+      photoUrl: akun.fotoAkun3d || apiRow.fotoAkun3d || '',
+      furnipro: akun.furnipro !== undefined ? akun.furnipro : (apiRow.furnipro || 0),
+      commser: akun.commser !== undefined ? akun.commser : (apiRow.commser || 0),
+      furniture: akun.furniture !== undefined ? akun.furniture : (apiRow.furniture || 0),
+      accessoris: akun.accessoris !== undefined ? akun.accessoris : (apiRow.accessoris || 0),
+      totalWeeklySales: totalWeeklySales,
+      weeks: weeks,
+      bestWeekLabel: bestWeekLabel,
+      activeWeeksCount: activeWeeksCount,
+      deptSales: salesRow.deptSales || {}
+    };
+
+    const customAv = avatarsByNik[nik] ? avatarsByNik[nik].avatarJson : null;
+
+    villagers.push({
+      id: villagerId,
+      name: name,
+      slotIndex: idx,
+      avatar: customAv,
+      smtAccount: smtAccount
+    });
+
+    creations.push({
+      id: buildingId,
+      name: 'Gedung ' + name,
+      description: 'NIK ' + nik + ' · Target Furnipro ' + SPECIAL_TARGETS.FURNIPRO + ' · Comser ' + SPECIAL_TARGETS.COMMSER,
+      smtAccount: smtAccount
+    });
+  });
+
+  return {
+    ok: true,
+    updatedAt: new Date().toISOString(),
+    logoUrl: logoUrl,
+    parameters: apiMaster.parameters,
+    furniproTarget: SPECIAL_TARGETS.FURNIPRO,
+    commserTarget: SPECIAL_TARGETS.COMMSER,
+    masterPenjualanSynced: masterPenjualan.synced,
+    managerSetupRequired: managerSetupRequired,
+    announcement: announcement,
+    smtTargets: smtTargets,
+    villagers: villagers,
+    creations: creations
+  };
+}
+
+function readApiMaster_(ss) {
+  const sheet = findSheetFlexible_(ss, SHEET_ALIASES.API_MASTER);
+  const rowsByNik = {};
+  const parameters = {};
+  if (!sheet || sheet.getLastRow() < 2) return { rowsByNik: rowsByNik, parameters: parameters };
+
+  const values = sheet.getDataRange().getValues();
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    const nik = cleanNik_(row[0]);
+    const name = String(row[1] || '').trim();
+    if (nik || name) {
+      const key = nik || name.toUpperCase();
+      rowsByNik[key] = {
+        nik: nik,
+        name: name,
+        weeks: [
+          { label: 'W1', sales: toNum_(row[9]) },
+          { label: 'W2', sales: toNum_(row[10]) },
+          { label: 'W3', sales: toNum_(row[11]) },
+          { label: 'W4', sales: toNum_(row[12]) },
+          { label: 'W5', sales: toNum_(row[13]) },
+          { label: 'W6', sales: toNum_(row[14]) }
+        ],
+        furnipro: toNum_(row[16]),
+        commser: toNum_(row[17]),
+        furniture: toNum_(row[18]),
+        accessoris: toNum_(row[19]),
+        fotoAkun3d: String(row[20] || '').trim()
+      };
+    }
+    const pKey = String(row[26] || '').trim();
+    if (pKey) parameters[pKey] = row[27];
+  }
+  return { rowsByNik: rowsByNik, parameters: parameters };
+}
+
+function readDataAkun_(ss) {
+  const sheet = findSheetFlexible_(ss, SHEET_ALIASES.DATA_AKUN);
+  const map = {};
+  if (!sheet || sheet.getLastRow() < 2) return map;
+
+  const values = sheet.getDataRange().getValues();
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    const nik = cleanNik_(row[0]);
+    const name = String(row[1] || '').trim();
+    if (!nik && !name) continue;
+    const key = nik || name.toUpperCase();
+    map[key] = {
+      nik: nik,
+      name: name,
+      furnipro: toNum_(row[2]),
+      commser: toNum_(row[3]),
+      furniture: toNum_(row[4]),
+      accessoris: toNum_(row[5]),
+      fotoAkun3d: String(row[6] || '').trim()
+    };
+  }
+  return map;
+}
+
+function readMasterPenjualan_(ss) {
+  const sheet = findSheetFlexible_(ss, SHEET_ALIASES.MASTER_PENJUALAN);
+  const byNik = {};
+  let synced = false;
+  if (!sheet || sheet.getLastRow() < 2) return { byNik: byNik, synced: synced };
+
+  const values = sheet.getDataRange().getValues();
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    // Kolom Q (16): NIK, R (17): NAME, S (18): DEPT, T (19): VALUE
+    const dNik = cleanNik_(row[16]);
+    const dDept = String(row[18] || '').trim().toUpperCase();
+    const dVal = toNum_(row[19]);
+    if (dNik && dDept) {
+      synced = true;
+      if (!byNik[dNik]) byNik[dNik] = { deptSales: {} };
+      byNik[dNik].deptSales[dDept] = (byNik[dNik].deptSales[dDept] || 0) + dVal;
+    }
+
+    const mNik = cleanNik_(row[0]);
+    const mName = String(row[1] || '').trim();
+    if (mNik || mName) {
+      const k = mNik || mName.toUpperCase();
+      if (!byNik[k]) byNik[k] = { deptSales: {} };
+      if (!byNik[k].name && mName) byNik[k].name = mName;
+    }
+  }
+  return { byNik: byNik, synced: synced };
+}
+
+function readSmtTargets_(ss) {
+  const sheet = findSheetFlexible_(ss, SHEET_ALIASES.TARGET_DEPT);
+  const list = [];
+  if (!sheet || sheet.getLastRow() < 2) return list;
+
+  const values = sheet.getDataRange().getValues();
+  for (let r = 1; r < values.length; r++) {
+    const code = String(values[r][0] || '').trim().toUpperCase();
+    if (!code) continue;
+    list.push({
+      code: code,
+      targetPerSmt: toNum_(values[r][1])
+    });
+  }
+  return list;
+}
+
+function readLogo_(ss, fallbackUrl) {
+  const sheet = findSheetFlexible_(ss, SHEET_ALIASES.LOGO);
+  if (sheet && sheet.getLastRow() >= 1) {
+    const v = String(sheet.getRange(1, 1).getValue() || '').trim();
+    if (v) return v;
+  }
+  return String(fallbackUrl || '').trim();
+}
+
+function readAvatars_(ss) {
+  const sheet = findSheetFlexible_(ss, SHEET_ALIASES.AVATAR_CUSTOM);
+  const map = {};
+  if (!sheet || sheet.getLastRow() < 2) return map;
+
+  const values = sheet.getDataRange().getValues();
+  for (let r = 1; r < values.length; r++) {
+    const nik = cleanNik_(values[r][0]);
+    if (!nik) continue;
+    let parsed = null;
+    const raw = values[r][2];
+    if (typeof raw === 'object' && raw !== null) {
+      parsed = raw;
+    } else if (raw) {
+      try {
+        parsed = JSON.parse(String(raw));
+      } catch (_) {
+        parsed = null;
+      }
+    }
+    map[nik] = {
+      nik: nik,
+      namaSmt: String(values[r][1] || '').trim(),
+      avatarJson: parsed,
+      updatedAt: values[r][3] || ''
+    };
+  }
+  return map;
+}
+
+function hashSecret_(raw) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(raw || ''));
+  return bytes.map(function (b) {
+    const v = b < 0 ? b + 256 : b;
+    return ('0' + v.toString(16)).slice(-2);
+  }).join('');
+}
+
+function getManagerPasscodeHash_() {
+  return PropertiesService.getScriptProperties().getProperty('J370_MANAGER_PASS_HASH') || '';
+}
+
+function issueSessionToken_(role, identifier, name) {
+  const payload = JSON.stringify({
+    role: role,
+    id: identifier,
+    name: name,
+    exp: Date.now() + 1000 * 60 * 60 * 24
+  });
+  const secret = PropertiesService.getScriptProperties().getProperty('J370_SESSION_SECRET') || 'J370_DEFAULT_SECRET';
+  const sig = hashSecret_(payload + '.' + secret);
+  return Utilities.base64EncodeWebSafe(payload) + '.' + sig;
+}
+
+function verifySessionToken_(token) {
+  if (!token || String(token).indexOf('.') === -1) return null;
+  const parts = String(token).split('.');
+  if (parts.length !== 2) return null;
+  const secret = PropertiesService.getScriptProperties().getProperty('J370_SESSION_SECRET') || 'J370_DEFAULT_SECRET';
+  const jsonStr = Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString();
+  if (hashSecret_(jsonStr + '.' + secret) !== parts[1]) return null;
+  const data = JSON.parse(jsonStr);
+  if (!data || !data.exp || Date.now() > data.exp) return null;
+  return data;
+}
+
+function handleSmtLogin_(params) {
+  const username = String(params.username || params.nama || '').trim().toUpperCase();
+  const passwordNik = cleanNik_(params.password || params.nik);
+  if (!username || !passwordNik) {
+    return { ok: false, error: 'Username (NAMA SMT) dan Password (NIK) wajib diisi.' };
+  }
+
+  const world = buildWorldPayload_();
+  const match = (world.villagers || []).find(function (v) {
+    const acct = v.smtAccount;
+    return acct && acct.nik === passwordNik && String(acct.name || '').trim().toUpperCase() === username;
+  });
+
+  if (!match) {
+    return { ok: false, error: 'Username NAMA SMT atau NIK tidak sesuai.' };
+  }
+
+  return {
+    ok: true,
+    token: issueSessionToken_('smt', match.smtAccount.nik, match.smtAccount.name),
+    nik: match.smtAccount.nik,
+    name: match.smtAccount.name,
+    villagerId: match.id,
+    avatar: match.avatar || null
+  };
+}
+
+function handleManagerSetup_(params) {
+  const passcode = String(params.passcode || '').trim();
+  const username = String(params.username || 'MANAGER J370').trim() || 'MANAGER J370';
+  if (passcode.length < 6 || passcode.length > 64) {
+    return { ok: false, error: 'Passcode Manager harus 6–64 karakter.' };
+  }
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('J370_MANAGER_PASS_HASH', hashSecret_(passcode));
+  props.setProperty('J370_MANAGER_NAME', username);
+
+  return {
+    ok: true,
+    token: issueSessionToken_('manager', 'MANAGER', username),
+    name: username,
+    avatar: null
+  };
+}
+
+function handleManagerLogin_(params) {
+  const passcode = String(params.passcode || '').trim();
+  const username = String(params.username || 'MANAGER J370').trim() || 'MANAGER J370';
+  const storedHash = getManagerPasscodeHash_();
+  if (!storedHash) {
+    return { ok: false, error: 'Passcode Manager belum dibuat. Silakan lakukan setup terlebih dahulu.' };
+  }
+  if (hashSecret_(passcode) !== storedHash) {
+    return { ok: false, error: 'Passcode Manager tidak sesuai.' };
+  }
+
+  const savedName = PropertiesService.getScriptProperties().getProperty('J370_MANAGER_NAME') || username;
+  return {
+    ok: true,
+    token: issueSessionToken_('manager', 'MANAGER', savedName),
+    name: savedName,
+    avatar: null
+  };
+}
+
+function handleSaveAvatar_(params) {
+  const session = verifySessionToken_(params.token);
+  if (!session || session.role !== 'smt') {
+    return { ok: false, error: 'Sesi berakhir atau tidak valid. Silakan masuk kembali.' };
+  }
+
+  const avatarObj = params.avatar;
+  if (!avatarObj || typeof avatarObj !== 'object') {
+    return { ok: false, error: 'Data karakter tidak valid.' };
+  }
+
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  let sheet = findSheetFlexible_(ss, SHEET_ALIASES.AVATAR_CUSTOM);
+  if (!sheet) {
+    sheet = ss.insertSheet('AVATAR_CUSTOM');
+    sheet.appendRow(['NIK', 'NAMA_SMT', 'AVATAR_JSON', 'UPDATED_AT']);
+  }
+
+  const nowIso = new Date().toISOString();
+  const values = sheet.getDataRange().getValues();
+  let targetRow = -1;
+  for (let r = 1; r < values.length; r++) {
+    if (cleanNik_(values[r][0]) === session.id) {
+      targetRow = r + 1;
+      break;
+    }
+  }
+
+  const jsonStr = JSON.stringify(avatarObj);
+  if (targetRow > 0) {
+    sheet.getRange(targetRow, 1, 1, 4).setValues([[session.id, session.name, jsonStr, nowIso]]);
+  } else {
+    sheet.appendRow([session.id, session.name, jsonStr, nowIso]);
+  }
+
+  const updatedWorld = buildWorldPayload_();
+  return {
+    ok: true,
+    avatar: avatarObj,
+    world: updatedWorld
+  };
+}
+
+function handleAnnouncement_(params, method) {
+  if (method === 'GET' && params.mode !== 'write') {
+    return { ok: true, announcement: getAnnouncement_() };
+  }
+
+  const session = verifySessionToken_(params.token);
+  if (!session || session.role !== 'manager') {
+    return { ok: false, error: 'Hanya akun Manager yang dapat mengelola pengumuman.' };
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  if (String(params.action || '').toLowerCase() === 'clear' || params.clear === true) {
+    props.deleteProperty('J370_ANNOUNCEMENT');
+    return {
+      ok: true,
+      announcement: null,
+      world: buildWorldPayload_()
+    };
+  }
+
+  const title = String(params.title || '').trim();
+  const message = String(params.message || '').trim();
+  if (!title || !message) {
+    return { ok: false, error: 'Judul dan isi pesan wajib diisi.' };
+  }
+
+  const ann = {
+    title: title,
+    message: message,
+    gatherRequired: Boolean(params.gatherRequired),
+    updatedBy: session.name || 'MANAGER J370',
+    updatedAt: new Date().toISOString()
+  };
+
+  props.setProperty('J370_ANNOUNCEMENT', JSON.stringify(ann));
+  return {
+    ok: true,
+    announcement: ann,
+    world: buildWorldPayload_()
+  };
+}
+
+function getAnnouncement_() {
+  const raw = PropertiesService.getScriptProperties().getProperty('J370_ANNOUNCEMENT');
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return null;
+  }
+}

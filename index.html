@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>ISLAND OF J370</title>
+    <meta
+      name="description"
+      content="ISLAND OF J370 — 34 Gedung & Karakter SMT interaktif dengan 3D Hologram data API_MASTER dan pencapaian sales mingguan."
+    />
+    <meta name="theme-color" content="#142b44" />
+
+    <!-- Favicons & App Icons -->
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ISLAND OF J370" />
+    <meta property="og:locale" content="id_ID" />
+    <meta property="og:title" content="ISLAND OF J370" />
+    <meta
+      property="og:description"
+      content="34 Gedung & Karakter SMT dengan 3D Hologram API_MASTER dan pencapaian sales Week 1-6."
+    />
+
+    <!-- X / Twitter -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="ISLAND OF J370" />
+    <meta
+      name="twitter:description"
+      content="34 Gedung & Karakter SMT dengan 3D Hologram API_MASTER dan pencapaian sales Week 1-6."
+    />
+
+    <!-- Apple Web App -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="ISLAND OF J370" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- Pixar 3D Studio & Gaming HUD Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <!-- Endless Animated Sunlit Grass Voxel Canvas -->
+    <canvas id="world-canvas" aria-label="ISLAND OF J370 3D voxel island"></canvas>
+
+    <!-- Island Brand Pill (Top-Left) -->
+    <div id="island-brand-badge" class="island-brand-badge" aria-label="ISLAND OF J370">
+      <span class="island-brand-title">ISLAND OF J370</span>
+      <span id="island-brand-sub" class="island-brand-sub">34 Gedung · 34 SMT</span>
+    </div>
+
+    <!-- Camera Controls (Desktop + Mobile: Pan / Orbit / Walk + Recentre) -->
+    <div id="cam-controls" class="cam-controls" role="toolbar" aria-label="Kontrol kamera">
+      <div class="cam-mode-group" role="group" aria-label="Mode kamera">
+        <button
+          type="button"
+          id="cam-pan-btn"
+          class="cam-mode-btn is-active"
+          aria-pressed="true"
+          title="Geser kamera"
+        >
+          <svg class="cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" />
+          </svg>
+          <span>Pan</span>
+        </button>
+        <button
+          type="button"
+          id="cam-orbit-btn"
+          class="cam-mode-btn"
+          aria-pressed="false"
+          title="Putar kamera"
+        >
+          <svg class="cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+          <span>Orbit</span>
+        </button>
+        <button
+          type="button"
+          id="cam-walk-btn"
+          class="cam-mode-btn"
+          aria-pressed="false"
+          title="Jalan orang pertama"
+        >
+          <svg class="cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="4.5" r="2" />
+            <path d="M8.5 20.5L10.8 14l3.2 2.8.6 3.7" />
+            <path d="M10.8 14l1-5.2" />
+            <path d="M7.5 12.4l3.8-3.4 3.4 1 2.3 2.2" />
+          </svg>
+          <span>Walk</span>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        id="recenter-btn"
+        class="cam-recenter-btn"
+        aria-label="Pusatkan kamera"
+        title="Pusatkan kamera"
+      >
+        <svg class="cam-icon cam-compass-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8" stroke-opacity="0.35" />
+          <g id="recenter-compass">
+            <polygon points="12,4.2 14.7,12 9.3,12" fill="#d94e43" />
+            <polygon points="12,19.8 14.7,12 9.3,12" fill="currentColor" fill-opacity="0.55" />
+          </g>
+        </svg>
+        <span>Recentre</span>
+      </button>
+
+      <button
+        type="button"
+        id="info-center-btn"
+        class="cam-recenter-btn cam-info-btn"
+        aria-label="Buka Pusat Informasi J370"
+        title="Buka Pusat Informasi J370 & Link Aplikasi"
+      >
+        <svg class="cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 16v-4" />
+          <path d="M12 8h.01" />
+        </svg>
+        <span>Pusat Info J370</span>
+      </button>
+
+      <button
+        type="button"
+        id="venues-btn"
+        class="cam-recenter-btn cam-venues-btn"
+        aria-label="Buka Food Court dan Wahana J370"
+        title="Buka Food Court, Kuda Putar, Roller Coaster &amp; Wahana Mancing (Min. Furnipro 5)"
+      >
+        <span>Food Court &amp; Wahana</span>
+      </button>
+
+      <button
+        type="button"
+        id="manager-info-btn"
+        class="cam-recenter-btn cam-manager-btn"
+        aria-label="Kelola Pengumuman Manager"
+        title="Buat atau perbarui info untuk SMT"
+        hidden
+      >
+        <span>Info &amp; Kumpul</span>
+      </button>
+
+      <button
+        type="button"
+        id="mgr-resume-btn"
+        class="cam-recenter-btn cam-resume-btn"
+        aria-label="Buka Resume Manager"
+        title="Lihat Resume Store, STD, Weekly &amp; Mix 80/20"
+        hidden
+      >
+        <span>Resume MGR</span>
+      </button>
+
+      <button
+        type="button"
+        id="avatar-btn"
+        class="cam-recenter-btn cam-avatar-btn"
+        aria-label="Ubah karakter"
+        title="Ubah tampilan karakter Anda"
+      >
+        <svg class="cam-icon cam-avatar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="7.5" y="3.5" width="9" height="8" rx="2" />
+          <path d="M5.5 20.5v-2.2a3.8 3.8 0 0 1 3.8-3.8h5.4a3.8 3.8 0 0 1 3.8 3.8v2.2" />
+        </svg>
+        <span class="avatar-swatch-dot" id="avatar-swatch-dot" aria-hidden="true"></span>
+        <span id="avatar-btn-label">Ubah Karakter</span>
+      </button>
+
+      <button
+        type="button"
+        id="account-switch-btn"
+        class="cam-recenter-btn cam-account-btn"
+        aria-label="Ganti akun atau keluar"
+        title="Ganti akun SMT / Manager"
+        hidden
+      >
+        <span id="account-switch-label">Ganti Akun</span>
+      </button>
+
+      <div id="online-pill" class="online-pill" title="Pengunjung online" hidden>
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="online-count">1</span>
+      </div>
+    </div>
+
+    <!-- Manager Announcement / Gather at Area Tengah Banner -->
+    <section
+      id="gather-alert-banner"
+      class="gather-alert-banner"
+      role="region"
+      aria-label="Informasi Manager J370"
+      hidden
+    >
+      <div class="gather-alert-badge" id="gather-alert-badge">INFO MANAGER</div>
+      <div class="gather-alert-copy">
+        <div id="gather-alert-title" class="gather-alert-title">Informasi J370</div>
+        <div id="gather-alert-msg" class="gather-alert-msg"></div>
+      </div>
+      <button type="button" id="gather-alert-btn" class="gather-alert-btn">
+        Kumpul di Area Tengah &amp; Baca
+      </button>
+    </section>
+
+    <!-- Hover nameplate -->
+    <div id="hover-card" class="hover-card" hidden>
+      <div id="hover-name" class="hover-name"></div>
+      <div id="hover-feed" class="hover-feed" hidden></div>
+      <div id="hover-status" class="hover-status"></div>
+    </div>
+
+    <!-- Transient world note -->
+    <div id="weave-toast" class="weave-toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Mobile / Touch Movement Joystick -->
+    <div id="walk-joystick" class="walk-joystick" aria-label="Joystick bergerak" hidden>
+      <svg class="walk-joystick-svg" viewBox="-64 -64 128 128" fill="none" aria-hidden="true">
+        <circle cx="0" cy="0" r="55" stroke="#161b18" stroke-opacity="0.1" stroke-width="1.2" />
+        <polyline id="walk-joy-up" class="walk-joy-chevron" points="-7,-41 0,-49 7,-41" />
+        <polyline id="walk-joy-down" class="walk-joy-chevron" points="-7,41 0,49 7,41" />
+        <polyline id="walk-joy-left" class="walk-joy-chevron" points="-41,-7 -49,0 -41,7" />
+        <polyline id="walk-joy-right" class="walk-joy-chevron" points="41,-7 49,0 41,7" />
+        <g id="walk-joystick-knob" transform="translate(0 0)">
+          <circle cx="0" cy="3" r="22" fill="#0f1c12" fill-opacity="0.22" />
+          <circle cx="0" cy="0" r="21.5" fill="#ffffff" stroke="#161b18" stroke-opacity="0.18" stroke-width="1.5" />
+          <circle cx="0" cy="0" r="7.5" fill="#161b18" fill-opacity="0.07" stroke="#161b18" stroke-opacity="0.22" stroke-width="1.4" />
+        </g>
+      </svg>
+    </div>
+
+    <!-- Subtle First-Person Exit Hint -->
+    <button type="button" id="walk-esc-hint" class="walk-esc-hint" aria-label="Tekan Escape untuk keluar mode jalan" hidden>
+      <kbd class="walk-esc-key">Esc</kbd><span>keluar mode jalan</span>
+    </button>
+
+    <!-- Contextual Interaction Prompt -->
+    <button type="button" id="interact-prompt" class="interact-prompt" hidden>
+      <kbd id="interact-key" class="interact-key">E</kbd><span id="interact-label">Interaksi</span>
+    </button>
+
+    <!-- Synced 3D Hologram Data Panel (API_MASTER + Week 1-6 Sales) -->
+    <aside id="smt-hologram-panel" class="holo-panel" aria-label="Detail Hologram 3D SMT" hidden>
+      <div class="holo-scanlines" aria-hidden="true"></div>
+      <div class="holo-header">
+        <span class="holo-eyebrow">3D HOLOGRAM · API_MASTER</span>
+        <div class="holo-header-actions">
+          <button type="button" id="holo-prev-btn" class="holo-nav-btn" title="SMT Sebelumnya" aria-label="SMT Sebelumnya">‹</button>
+          <button type="button" id="holo-next-btn" class="holo-nav-btn" title="SMT Berikutnya" aria-label="SMT Berikutnya">›</button>
+          <button type="button" id="holo-building-btn" class="holo-focus-btn" title="Fokus ke Gedung SMT">Gedung</button>
+          <button type="button" id="holo-close-btn" class="holo-close-btn" aria-label="Tutup hologram">&times;</button>
+        </div>
+      </div>
+
+      <div class="holo-identity">
+        <div id="holo-avatar-wrap" class="holo-avatar-wrap"></div>
+        <div class="holo-identity-text">
+          <div id="holo-nik" class="holo-nik">NIK -</div>
+          <h2 id="holo-name" class="holo-name">-</h2>
+          <div id="holo-summary-sub" class="holo-summary-sub">Klik karakter untuk melihat data</div>
+        </div>
+        <button type="button" id="holo-edit-char-btn" class="holo-edit-btn" title="Masuk dengan Nama SMT & NIK untuk ubah tampilan karakter">
+          Ubah Karakter
+        </button>
+      </div>
+
+      <div class="holo-tabs" role="tablist" aria-label="Tampilan Data Hologram">
+        <button type="button" id="holo-tab-sales" class="holo-tab-btn is-active" role="tab" aria-selected="true">
+          Profil &amp; Sales (W1–W6)
+        </button>
+        <button type="button" id="holo-tab-targets" class="holo-tab-btn" role="tab" aria-selected="false">
+          Target &amp; Dept (26)
+        </button>
+      </div>
+
+      <div id="holo-view-sales">
+        <div class="holo-section-label">DATA API_MASTER &amp; TARGET UTAMA</div>
+        <div class="holo-kpi-grid" id="holo-kpi-grid"></div>
+        <div id="holo-main-targets" class="holo-main-targets" hidden></div>
+
+        <div class="holo-weekly-head">
+          <span class="holo-section-label">PENCAPAIAN SALES PER MINGGU (W1–W6)</span>
+          <span id="holo-weekly-total" class="holo-weekly-total">Rp 0</span>
+        </div>
+        <div id="holo-weekly-bars" class="holo-weekly-bars"></div>
+
+        <div id="holo-target-foot" class="holo-target-foot"></div>
+      </div>
+
+      <div id="holo-view-targets" hidden>
+        <div class="holo-targets-head">
+          <span class="holo-section-label">CAPAIAN MASTER PENJUALAN SMT &amp; TARGET DEPT (AC10:AC36)</span>
+          <span id="holo-targets-summary" class="holo-targets-summary"></span>
+        </div>
+        <div class="holo-targets-table-wrap">
+          <table class="holo-targets-table" aria-label="Rincian pencapaian dan target per departemen">
+            <thead>
+              <tr>
+                <th>KODE</th>
+                <th class="is-num">CAPAIAN SMT</th>
+                <th class="is-num">TARGET / SMT</th>
+                <th class="is-num">%</th>
+              </tr>
+            </thead>
+            <tbody id="holo-targets-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Bottom SMT Directory Dock -->
+    <div class="bottom-dock smt-dock-wrap">
+      <section id="smt-directory" class="smt-directory" aria-label="Daftar 34 Akun & Gedung SMT" hidden>
+        <div class="smt-dir-head">
+          <input
+            id="smt-search-input"
+            type="search"
+            class="smt-search-input"
+            placeholder="Cari NIK atau Nama SMT..."
+            aria-label="Cari NIK atau Nama SMT"
+          />
+          <button type="button" id="smt-dir-close-btn" class="icon-close-btn" aria-label="Tutup daftar">&times;</button>
+        </div>
+        <div id="smt-directory-list" class="smt-directory-list"></div>
+      </section>
+
+      <button type="button" id="smt-dock-toggle-btn" class="dock-pill smt-dock-btn">
+        <span class="holo-dot" aria-hidden="true"></span>
+        <span id="smt-dock-label">Daftar 34 SMT · Klik Karakter untuk 3D Hologram</span>
+      </button>
+    </div>
+
+    <!-- Gaming 6-Skill Hotbar & Info MGR -->
+    <div id="player-action-bar" class="player-action-bar" role="toolbar" aria-label="Skill Aksi Karakter &amp; Info MGR" hidden>
+      <button type="button" id="action-wave-btn" class="player-action-btn" title="Lambaikan tangan (Tombol 1)">
+        <kbd class="hotkey-cap">1</kbd>
+        <span>Lambai</span>
+      </button>
+      <button type="button" id="action-jump-btn" class="player-action-btn" title="Loncat (Tombol 2 / Spasi)">
+        <kbd class="hotkey-cap">2</kbd>
+        <span>Loncat</span>
+      </button>
+      <button type="button" id="action-dance-btn" class="player-action-btn" title="Joget meriah (Tombol 3)">
+        <kbd class="hotkey-cap">3</kbd>
+        <span>Joget</span>
+      </button>
+      <button type="button" id="action-flip-btn" class="player-action-btn" title="Salto akrobatik (Tombol 4)">
+        <kbd class="hotkey-cap">4</kbd>
+        <span>Salto</span>
+      </button>
+      <button type="button" id="action-powerup-btn" class="player-action-btn is-power" title="Aura Anime Boost (Tombol 5)">
+        <kbd class="hotkey-cap">5</kbd>
+        <span>Aura</span>
+      </button>
+      <button type="button" id="action-venues-btn" class="player-action-btn is-venue" title="Buka Food Court &amp; Wahana (Tombol 6)">
+        <kbd class="hotkey-cap">6</kbd>
+        <span>Wahana</span>
+      </button>
+      <button type="button" id="action-download-info-btn" class="player-action-btn is-accent" title="Unduh Informasi &amp; Resume dari Manager">
+        <span>Info MGR</span>
+      </button>
+    </div>
+
+    <!-- Live Ride & Dining Immersion HUD -->
+    <section
+      id="venue-immersion-hud"
+      class="venue-immersion-hud"
+      role="region"
+      aria-label="Kontrol Wahana &amp; Food Court Aktif"
+      hidden
+    >
+      <div class="venue-hud-top">
+        <span id="venue-hud-badge" class="venue-hud-badge">WAHANA AKTIF</span>
+        <span id="venue-hud-title" class="venue-hud-title">Roller Coaster J370</span>
+      </div>
+      <div class="venue-hud-gauges">
+        <div class="venue-hud-gauge">
+          <span id="venue-hud-lbl-1" class="venue-hud-lbl">KECEPATAN</span>
+          <strong id="venue-hud-val-1" class="venue-hud-val">48 km/j</strong>
+        </div>
+        <div class="venue-hud-gauge">
+          <span id="venue-hud-lbl-2" class="venue-hud-lbl">KETINGGIAN</span>
+          <strong id="venue-hud-val-2" class="venue-hud-val">4.2 m</strong>
+        </div>
+        <div class="venue-hud-gauge">
+          <span id="venue-hud-lbl-3" class="venue-hud-lbl">G-FORCE</span>
+          <strong id="venue-hud-val-3" class="venue-hud-val">1.2G</strong>
+        </div>
+      </div>
+      <div id="venue-hud-progress-wrap" class="venue-hud-progress-wrap" hidden>
+        <div id="venue-hud-progress-fill" class="venue-hud-progress-fill"></div>
+      </div>
+      <div class="venue-hud-actions">
+        <button type="button" id="venue-hud-action-btn" class="venue-hud-btn is-primary">
+          <kbd class="hotkey-cap">Spasi</kbd>
+          <span id="venue-hud-action-label">Angkat Tangan!</span>
+        </button>
+        <button type="button" id="venue-hud-cam-btn" class="venue-hud-btn">
+          <kbd class="hotkey-cap">V</kbd>
+          <span id="venue-hud-cam-label">Kamera 3P</span>
+        </button>
+        <button type="button" id="venue-hud-exit-btn" class="venue-hud-btn is-danger">
+          <kbd class="hotkey-cap">Esc</kbd>
+          <span>Keluar</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Pre-World Auth Gate (Login Akun SMT / Manager + Pilih Karakter sebelum masuk Island) -->
+    <div id="auth-gate-overlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-label="Masuk ke ISLAND OF J370">
+      <div class="auth-gate-card">
+        <div class="auth-gate-head">
+          <div class="auth-gate-eyebrow">ISLAND OF J370 · GERBANG MASUK</div>
+          <h1 class="auth-gate-title">Masuk Akun J370</h1>
+          <p class="auth-gate-sub">
+            Akun SMT menggunakan <strong>NAMA SMT</strong> (kolom B sheet <code>DATA AKUN</code>) &amp; <strong>NIK</strong> (kolom A). Pilih karakter sebelum masuk Island of J370.
+          </p>
+        </div>
+
+        <div id="gate-login-step">
+          <div class="auth-gate-tabs" role="tablist" aria-label="Jenis Akun">
+            <button type="button" id="gate-tab-smt" class="auth-gate-tab is-active" role="tab" aria-selected="true">
+              Akun SMT (34)
+            </button>
+            <button type="button" id="gate-tab-manager" class="auth-gate-tab" role="tab" aria-selected="false">
+              Akun Manager
+            </button>
+          </div>
+
+          <datalist id="smt-names-datalist"></datalist>
+
+          <!-- Form Login SMT -->
+          <form id="gate-smt-form" class="auth-gate-form" novalidate>
+            <label class="smt-login-field">
+              <span class="smt-login-label">Username (NAMA SMT)</span>
+              <input
+                id="gate-smt-username"
+                type="text"
+                list="smt-names-datalist"
+                class="smt-login-input"
+                placeholder="Pilih atau ketik NAMA SMT"
+                autocomplete="username"
+                spellcheck="false"
+                required
+              />
+            </label>
+
+            <label class="smt-login-field">
+              <span class="smt-login-label">Password (NIK)</span>
+              <div class="smt-login-pw-wrap">
+                <input
+                  id="gate-smt-password"
+                  type="password"
+                  class="smt-login-input"
+                  placeholder="Masukkan NIK Anda"
+                  autocomplete="current-password"
+                  inputmode="numeric"
+                  required
+                />
+                <button type="button" id="gate-smt-toggle-pw" class="smt-login-eye-btn" aria-label="Tampilkan atau sembunyikan NIK">
+                  Lihat
+                </button>
+              </div>
+            </label>
+
+            <div id="gate-smt-error" class="smt-login-error" role="alert" hidden></div>
+
+            <button type="submit" id="gate-smt-submit-btn" class="cb-btn cb-btn-primary auth-gate-submit">
+              Masuk &amp; Pilih Karakter
+            </button>
+          </form>
+
+          <!-- Form Login / Setup Manager -->
+          <form id="gate-manager-form" class="auth-gate-form" hidden novalidate>
+            <div id="gate-manager-setup-note" class="auth-gate-notice" hidden>
+              Belum ada Passcode Manager. Buat Passcode Manager pertama (6–64 karakter) untuk mengelola pengumuman &amp; panggilan kumpul SMT.
+            </div>
+
+            <label class="smt-login-field">
+              <span class="smt-login-label">Username Manager</span>
+              <input
+                id="gate-manager-username"
+                type="text"
+                class="smt-login-input"
+                value="MANAGER J370"
+                autocomplete="username"
+                spellcheck="false"
+                required
+              />
+            </label>
+
+            <label class="smt-login-field">
+              <span class="smt-login-label" id="gate-manager-pw-label">Passcode Manager</span>
+              <div class="smt-login-pw-wrap">
+                <input
+                  id="gate-manager-password"
+                  type="password"
+                  class="smt-login-input"
+                  placeholder="Masukkan Passcode Manager"
+                  autocomplete="current-password"
+                  required
+                />
+                <button type="button" id="gate-manager-toggle-pw" class="smt-login-eye-btn" aria-label="Tampilkan atau sembunyikan passcode">
+                  Lihat
+                </button>
+              </div>
+            </label>
+
+            <div id="gate-manager-error" class="smt-login-error" role="alert" hidden></div>
+
+            <button type="submit" id="gate-manager-submit-btn" class="cb-btn cb-btn-primary auth-gate-submit">
+              Masuk sebagai Manager
+            </button>
+          </form>
+        </div>
+
+        <!-- Step 2: Pilih Karakter Setelah Login Berhasil -->
+        <div id="gate-char-step" class="gate-char-step" hidden>
+          <div class="gate-welcome-box">
+            <div class="gate-welcome-badge" id="gate-welcome-role">AKUN TERVERIFIKASI</div>
+            <div class="gate-welcome-name" id="gate-welcome-name">-</div>
+            <div class="gate-welcome-sub" id="gate-welcome-sub">
+              Sesuaikan warna kulit, rambut, topi, baju &amp; aksesori karakter Anda sebelum menjelajah Island of J370.
+            </div>
+          </div>
+
+          <div class="gate-char-actions">
+            <button type="button" id="gate-open-builder-btn" class="cb-btn cb-btn-primary">
+              Pilih &amp; Kustomisasi Karakter 3D
+            </button>
+            <button type="button" id="gate-enter-direct-btn" class="cb-btn cb-btn-secondary">
+              Masuk Langsung ke Island
+            </button>
+            <button type="button" id="gate-switch-back-btn" class="gate-text-btn">
+              Ganti Akun Lain
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Gedung Pusat Informasi J370 Dialog -->
+    <dialog id="info-center-dialog" class="info-center-dialog" closedby="any" aria-label="Pusat Informasi J370">
+      <div class="info-center-card">
+        <div class="info-center-head">
+          <div>
+            <div class="smt-login-eyebrow">GEDUNG PUSAT INFORMASI J370</div>
+            <h2 class="smt-login-title">Pusat Informasi &amp; Aplikasi J370</h2>
+          </div>
+          <button type="button" id="info-center-close-btn" class="cb-close-btn" aria-label="Tutup">&times;</button>
+        </div>
+
+        <!-- Papan Pengumuman Manager -->
+        <section class="info-ann-section" aria-label="Pengumuman Manager">
+          <div class="info-section-head">
+            <span class="info-section-label">INFORMASI MANAGER</span>
+            <span id="info-ann-gather-pill" class="info-gather-pill" hidden>KUMPUL DI AREA TENGAH</span>
+          </div>
+
+          <div id="info-ann-active" class="info-ann-box" hidden>
+            <h3 id="info-ann-title" class="info-ann-title"></h3>
+            <p id="info-ann-message" class="info-ann-message"></p>
+            <div id="info-ann-meta" class="info-ann-meta"></div>
+          </div>
+
+          <div id="info-ann-empty" class="info-ann-empty">
+            Belum ada informasi terbaru dari Manager saat ini.
+          </div>
+
+          <div class="info-ann-quick-row">
+            <button type="button" id="info-download-btn" class="cb-btn cb-btn-secondary info-plaza-btn">
+              Download Info MGR
+            </button>
+            <button type="button" id="info-goto-plaza-btn" class="cb-btn cb-btn-secondary info-plaza-btn">
+              Arahkan ke Area Tengah
+            </button>
+            <a
+              id="info-download-zip-btn"
+              class="cb-btn cb-btn-primary info-plaza-btn info-zip-link"
+              href="/api/download-bundle"
+              download="island-j370-gas-github-vercel.zip"
+            >
+              Unduh Paket File Update (.ZIP)
+            </a>
+          </div>
+        </section>
+
+        <!-- 3 Foto SMT dengan Pencapaian Tertinggi -->
+        <section id="info-top3-section" class="info-top3-section" aria-label="Top 3 SMT Pencapaian Tertinggi">
+          <div class="info-section-head">
+            <span class="info-section-label">TOP 3 SMT PENCAPAIAN TERTINGGI</span>
+            <span class="info-top3-badge">RANK #1 – #3</span>
+          </div>
+          <div id="info-top3-list" class="info-top3-grid"></div>
+        </section>
+
+        <!-- 3 Tombol Link Aplikasi J370 -->
+        <section class="info-apps-section" aria-label="Link Aplikasi J370">
+          <div class="info-section-label">APLIKASI &amp; KALKULATOR J370</div>
+          <div class="info-app-links">
+            <a
+              class="info-app-link"
+              href="https://bit.ly/4tgPt5W"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span class="info-app-title">Kalkulator Promo</span>
+              <span class="info-app-url">bit.ly/4tgPt5W</span>
+              <span class="info-app-arrow" aria-hidden="true">↗</span>
+            </a>
+
+            <a
+              class="info-app-link"
+              href="https://bit.ly/BUNDLINGLIVING"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span class="info-app-title">Kalkulator T&amp;C</span>
+              <span class="info-app-url">bit.ly/BUNDLINGLIVING</span>
+              <span class="info-app-arrow" aria-hidden="true">↗</span>
+            </a>
+
+            <a
+              class="info-app-link"
+              href="https://bit.ly/KalkulatorInsentifBooster_J370"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span class="info-app-title">Cari Booster Yuk</span>
+              <span class="info-app-url">bit.ly/KalkulatorInsentifBooster_J370</span>
+              <span class="info-app-arrow" aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </section>
+
+        <!-- Panel Khusus Manager: Tambah / Update / Hapus Pengumuman -->
+        <section id="info-manager-panel" class="info-manager-panel" aria-label="Kelola Pengumuman Manager" hidden>
+          <div class="info-section-label">KELOLA INFORMASI MANAGER (UNTUK SELURUH SMT)</div>
+          <form id="info-manager-form" class="info-manager-form" novalidate>
+            <label class="smt-login-field">
+              <span class="smt-login-label">Judul Informasi</span>
+              <input
+                id="mgr-ann-title"
+                type="text"
+                class="smt-login-input"
+                maxlength="80"
+                placeholder="Contoh: Briefing &amp; Update Promo Akhir Pekan"
+                required
+              />
+            </label>
+
+            <label class="smt-login-field">
+              <span class="smt-login-label">Isi Pesan / Informasi</span>
+              <textarea
+                id="mgr-ann-message"
+                class="info-textarea"
+                rows="3"
+                maxlength="600"
+                placeholder="Tulis informasi penting agar dibaca seluruh akun SMT..."
+                required
+              ></textarea>
+            </label>
+
+            <label class="info-checkbox-row">
+              <input id="mgr-ann-gather" type="checkbox" checked />
+              <span>Minta seluruh SMT kumpul di Area Tengah &amp; baca informasi</span>
+            </label>
+
+            <div id="mgr-ann-error" class="smt-login-error" role="alert" hidden></div>
+
+            <div class="info-manager-actions">
+              <button type="button" id="mgr-ann-clear-btn" class="cb-btn cb-btn-secondary">
+                Hapus Info
+              </button>
+              <button type="submit" id="mgr-ann-save-btn" class="cb-btn cb-btn-primary">
+                Publikasikan Info
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Resume Akun Manager -->
+        <section id="info-mgr-resume-section" class="info-mgr-resume-section" aria-label="Resume Pencapaian Akun Manager" hidden>
+          <div class="info-section-head">
+            <span class="info-section-label">RESUME AKUN MANAGER (STORE · STD · WEEKLY · 80/20)</span>
+          </div>
+          <div id="info-mgr-resume-body" class="info-mgr-resume-body"></div>
+        </section>
+      </div>
+    </dialog>
+
+    <!-- Interactive Food Court & Wahana Dialog (Min. Furnipro 5 + Koin Sales) -->
+    <dialog id="venue-dialog" class="venue-dialog" closedby="any" aria-label="Food Court dan Wahana J370">
+      <div class="venue-card">
+        <div class="info-center-head">
+          <div>
+            <div class="smt-login-eyebrow">FOOD COURT &amp; WAHANA J370</div>
+            <h2 class="smt-login-title">Kantin &amp; Taman Bermain SMT</h2>
+          </div>
+          <button type="button" id="venue-close-btn" class="cb-close-btn" aria-label="Tutup">&times;</button>
+        </div>
+
+        <div class="venue-wallet-card" id="venue-wallet-card">
+          <div class="venue-wallet-top">
+            <div>
+              <div class="venue-wallet-buyer" id="venue-buyer-label">Akun Aktif: -</div>
+              <div class="venue-wallet-rule">Syarat interaksi: minimal <strong>5 Furnipro</strong> · Bayar pakai <strong>Koin Sales</strong></div>
+            </div>
+            <span class="venue-furnipro-badge" id="venue-furnipro-badge">Furnipro 0 / 5</span>
+          </div>
+
+          <div class="venue-wallet-stats">
+            <div class="venue-stat-box">
+              <span class="venue-stat-lbl">TOTAL KOIN SALES</span>
+              <span class="venue-stat-val" id="venue-wallet-total">Rp 0</span>
+            </div>
+            <div class="venue-stat-box">
+              <span class="venue-stat-lbl">TERPAKAI</span>
+              <span class="venue-stat-val" id="venue-wallet-spent">Rp 0</span>
+            </div>
+            <div class="venue-stat-box is-balance">
+              <span class="venue-stat-lbl">SALDO TERSEDIA</span>
+              <span class="venue-stat-val" id="venue-wallet-balance">Rp 0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="venue-tabs" role="tablist" aria-label="Pilih Food Court atau Wahana">
+          <button type="button" id="venue-tab-foodcourt" class="venue-tab-btn is-active" data-venue-id="food-court-j370" role="tab" aria-selected="true">
+            Food Court
+          </button>
+          <button type="button" id="venue-tab-carousel" class="venue-tab-btn" data-venue-id="kuda-putar-j370" role="tab" aria-selected="false">
+            Kuda Putar
+          </button>
+          <button type="button" id="venue-tab-coaster" class="venue-tab-btn" data-venue-id="roller-coaster-j370" role="tab" aria-selected="false">
+            Roller Coaster
+          </button>
+          <button type="button" id="venue-tab-fishing" class="venue-tab-btn" data-venue-id="wahana-mancing-j370" role="tab" aria-selected="false">
+            Mancing
+          </button>
+        </div>
+
+        <div class="venue-subhead">
+          <span id="venue-active-desc" class="venue-active-desc">Pedagang Makanan Hangat &amp; Minuman Segar J370.</span>
+          <div class="venue-subhead-actions">
+            <button type="button" id="venue-focus-btn" class="cb-btn cb-btn-secondary info-plaza-btn">
+              Arahkan Kamera
+            </button>
+            <button type="button" id="venue-ride-now-btn" class="cb-btn cb-btn-primary info-plaza-btn">
+              Duduk / Naik
+            </button>
+          </div>
+        </div>
+
+        <div id="venue-feedback" class="venue-feedback" role="status" hidden></div>
+
+        <div id="venue-catalog-list" class="venue-catalog-grid"></div>
+
+        <section class="venue-history-section" aria-label="Riwayat Transaksi J370">
+          <div class="info-section-label">RIWAYAT JAJAN &amp; NAIK WAHANA</div>
+          <div id="venue-history-list" class="venue-history-list"></div>
+        </section>
+      </div>
+    </dialog>
+
+    <!-- Quick Account Switch / Re-login Dialog (from Hologram Edit Button) -->
+    <dialog id="smt-login-dialog" class="smt-login-dialog" closedby="any" aria-label="Masuk Akun SMT">
+      <form id="smt-login-form" class="smt-login-card" method="dialog" novalidate>
+        <div class="smt-login-head">
+          <div>
+            <div class="smt-login-eyebrow">VERIFIKASI DATA AKUN</div>
+            <h2 class="smt-login-title">Masuk Akun SMT</h2>
+          </div>
+          <button type="button" id="smt-login-close-btn" class="cb-close-btn" aria-label="Tutup">&times;</button>
+        </div>
+        <p class="smt-login-sub">
+          Masukkan <strong>Username (NAMA SMT)</strong> dan <strong>Password (NIK)</strong> untuk mengubah warna kulit, rambut, topi, pakaian &amp; aksesori karakter Anda.
+        </p>
+
+        <label class="smt-login-field">
+          <span class="smt-login-label">Username (NAMA SMT)</span>
+          <input
+            id="smt-login-username"
+            type="text"
+            list="smt-names-datalist"
+            class="smt-login-input"
+            placeholder="Contoh: SITI NURHALIZA"
+            autocomplete="username"
+            spellcheck="false"
+            required
+          />
+        </label>
+
+        <label class="smt-login-field">
+          <span class="smt-login-label">Password (NIK)</span>
+          <div class="smt-login-pw-wrap">
+            <input
+              id="smt-login-password"
+              type="password"
+              class="smt-login-input"
+              placeholder="Masukkan NIK Anda"
+              autocomplete="current-password"
+              inputmode="numeric"
+              required
+            />
+            <button type="button" id="smt-login-toggle-pw" class="smt-login-eye-btn" aria-label="Tampilkan atau sembunyikan NIK">
+              Lihat
+            </button>
+          </div>
+        </label>
+
+        <div id="smt-login-error" class="smt-login-error" role="alert" hidden></div>
+
+        <div class="smt-login-actions">
+          <button type="button" id="smt-login-cancel-btn" class="cb-btn cb-btn-secondary">Batal</button>
+          <button type="submit" id="smt-login-submit-btn" class="cb-btn cb-btn-primary">Masuk &amp; Ubah Karakter</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="avatar-dialog" class="avatar-dialog" closedby="any" aria-label="Kustomisasi karakter"></dialog>
+
+    <script>
+      window.__ISLAND_J370_CONFIG__ = {
+        SPREADSHEET_ID: "1IYmMuAvt0JItSuyYkU1gHkAqxPUvssrznUNp06JBg38",
+        APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwQq-gfseaXmeOeudaq6xeTbx31Uf9Bv3UuANQW6p3aa_S4cl0aoM3vb4m6TRt_wQtuYA/exec"
+      };
+    </script>
+    <script type="module" src="/client/app.js"></script>
+  </body>
+</html>
