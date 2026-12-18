@@ -1034,6 +1034,7 @@ export function buildSeedWorld(): Omit<WorldStateSnapshot, "myCreationId"> {
     villagers,
     smtTargets: dashboard.deptTargets,
     smtMainTargets: dashboard.smtMainTargets,
+    clusterTargets: dashboard.clusterTargets,
     weeklyTargets: dashboard.weeklyTargets,
     topPerformers: dashboard.topPerformers,
     managerResume: dashboard.managerResume,

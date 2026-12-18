@@ -43,10 +43,14 @@ import {
 } from "./security.js";
 import {
   computeManagerResumeAndTop3,
+  DEFAULT_CLUSTER_TARGETS,
+  extractClusterTargetsFromMainTargets,
   fetchLiveSmtFromAppsScript,
   ISLAND_LOGO_TITLE,
   loadSmtDashboardData,
+  normalizeSmtCluster,
   normalizeSmtUsername,
+  resolveSmtClusterTarget,
   sanitizeSmtAvatarAppearance,
   saveAnnouncementToAppsScript,
   saveAvatarToAppsScript,
@@ -74,6 +78,7 @@ import type {
   BuildQueueJobInfo,
   IslandVenueId,
   ManagerAnnouncement,
+  ManagerDeptAchievementItem,
   ManagerResumeSummary,
   SmtAccountProfile,
   SmtAvatarAppearance,
@@ -415,9 +420,14 @@ export class WorldStore {
   private islandTitle = ISLAND_LOGO_TITLE;
   private smtTargets = loadSmtDashboardData().deptTargets;
   private smtMainTargets: SmtMainTarget[] = loadSmtDashboardData().smtMainTargets;
+  private clusterTargets: Record<string, number> =
+    loadSmtDashboardData().clusterTargets ?? { ...DEFAULT_CLUSTER_TARGETS };
+  private storeTarget = loadSmtDashboardData().storeTarget ?? 0;
   private weeklyTargets: number[] = loadSmtDashboardData().weeklyTargets;
   private topPerformers: TopSmtPerformer[] = loadSmtDashboardData().topPerformers;
   private managerResume: ManagerResumeSummary = loadSmtDashboardData().managerResume;
+  private deptAchievements: ManagerDeptAchievementItem[] =
+    loadSmtDashboardData().deptAchievements ?? loadSmtDashboardData().managerResume.deptAchievements ?? [];
   private furniproTarget = SMT_FURNIPRO_TARGET;
   private commserTarget = SMT_COMMSER_TARGET;
   private masterPenjualanSynced = false;
@@ -483,9 +493,17 @@ export class WorldStore {
     this.islandTitle = cleanSeed.islandTitle ?? ISLAND_LOGO_TITLE;
     this.smtTargets = cleanSeed.smtTargets ?? dashboardData.deptTargets;
     this.smtMainTargets = cleanSeed.smtMainTargets ?? dashboardData.smtMainTargets;
+    this.clusterTargets =
+      cleanSeed.clusterTargets ?? dashboardData.clusterTargets ?? { ...DEFAULT_CLUSTER_TARGETS };
+    this.storeTarget = dashboardData.storeTarget ?? cleanSeed.managerResume?.targetStore ?? 0;
     this.weeklyTargets = cleanSeed.weeklyTargets ?? dashboardData.weeklyTargets;
     this.topPerformers = cleanSeed.topPerformers ?? dashboardData.topPerformers;
     this.managerResume = cleanSeed.managerResume ?? dashboardData.managerResume;
+    this.deptAchievements =
+      cleanSeed.managerResume?.deptAchievements ??
+      dashboardData.deptAchievements ??
+      dashboardData.managerResume.deptAchievements ??
+      [];
     this.furniproTarget = cleanSeed.furniproTarget ?? SMT_FURNIPRO_TARGET;
     this.commserTarget = cleanSeed.commserTarget ?? SMT_COMMSER_TARGET;
     this.lastWeaveNote = cleanSeed.lastWeaveNote;
@@ -722,6 +740,7 @@ export class WorldStore {
       villagers: this.villagers,
       smtTargets: this.smtTargets,
       smtMainTargets: this.smtMainTargets,
+      clusterTargets: this.clusterTargets,
       weeklyTargets: this.weeklyTargets,
       topPerformers: this.topPerformers,
       managerResume: this.managerResume,
@@ -2382,25 +2401,24 @@ export class WorldStore {
 
   public async syncFromAppsScriptIfNeeded(force = false): Promise<void> {
     const appsScriptUrl = this.env.APPS_SCRIPT_URL;
-    const now = Date.now();
-    if (!force && now - this.lastGasSyncAt < 45_000) return;
-
-    if (!force && this.hasSyncedOnce) {
-      if (!this.gasSyncPromise) {
-        void this.syncFromAppsScriptIfNeeded(true).catch(() => {});
-      }
-      return;
-    }
 
     if (this.gasSyncPromise) {
       if (!force) {
         await Promise.race([
           this.gasSyncPromise,
-          new Promise<void>((resolve) => setTimeout(resolve, 4_500)),
+          new Promise<void>((resolve) => setTimeout(resolve, 6_000)),
         ]);
         return;
       }
       return this.gasSyncPromise;
+    }
+
+    const now = Date.now();
+    if (!force && this.hasSyncedOnce && now - this.lastGasSyncAt < 45_000) return;
+
+    if (!force && this.hasSyncedOnce) {
+      void this.syncFromAppsScriptIfNeeded(true).catch(() => {});
+      return;
     }
 
     this.gasSyncPromise = (async () => {
@@ -2447,6 +2465,20 @@ export class WorldStore {
             changed = true;
           }
         }
+        const nextClusterTargets = extractClusterTargetsFromMainTargets(
+          remote.smtMainTargets ?? this.smtMainTargets,
+          remote.clusterTargets ?? this.clusterTargets,
+        );
+        if (Object.keys(nextClusterTargets).length > 0) {
+          if (JSON.stringify(this.clusterTargets) !== JSON.stringify(nextClusterTargets)) {
+            this.clusterTargets = nextClusterTargets;
+            changed = true;
+          }
+        }
+        if (typeof remote.storeTarget === "number" && remote.storeTarget > 0 && remote.storeTarget !== this.storeTarget) {
+          this.storeTarget = remote.storeTarget;
+          changed = true;
+        }
         if (remote.weeklyTargets && remote.weeklyTargets.length > 0) {
           if (JSON.stringify(this.weeklyTargets) !== JSON.stringify(remote.weeklyTargets)) {
             this.weeklyTargets = remote.weeklyTargets;
@@ -2463,6 +2495,9 @@ export class WorldStore {
               fu: acct.furniture,
               ac: acct.accessoris,
               p: acct.photoUrl,
+              cl: acct.cluster,
+              ct: acct.clusterTarget,
+              cs: acct.clusterSales,
               w: acct.weeks,
               wt: acct.weeklyTargets,
               tw: acct.totalWeeklySales,
@@ -2476,6 +2511,17 @@ export class WorldStore {
             acct.furniture = st.furniture;
             acct.accessoris = st.accessoris;
             if (st.photoUrl) acct.photoUrl = st.photoUrl;
+            const nextCluster = normalizeSmtCluster(st.cluster ?? acct.cluster);
+            if (nextCluster) acct.cluster = nextCluster;
+            const nextClusterTarget = resolveSmtClusterTarget(
+              acct.cluster,
+              st.clusterTarget ?? acct.clusterTarget,
+              this.clusterTargets,
+            );
+            if (nextClusterTarget !== null) acct.clusterTarget = nextClusterTarget;
+            if (st.clusterSales !== undefined && st.clusterSales !== null) {
+              acct.clusterSales = st.clusterSales;
+            }
             if (st.weeks && st.weeks.length > 0) acct.weeks = st.weeks;
             if (st.weeklyTargets && st.weeklyTargets.length > 0) acct.weeklyTargets = st.weeklyTargets;
             acct.totalWeeklySales = st.totalWeeklySales;
@@ -2493,6 +2539,9 @@ export class WorldStore {
               fu: acct.furniture,
               ac: acct.accessoris,
               p: acct.photoUrl,
+              cl: acct.cluster,
+              ct: acct.clusterTarget,
+              cs: acct.clusterSales,
               w: acct.weeks,
               wt: acct.weeklyTargets,
               tw: acct.totalWeeklySales,
@@ -2512,7 +2561,8 @@ export class WorldStore {
           for (const c of this.creations) {
             if (c.smtAccount && applyRemoteStat(c.smtAccount)) {
               const totalRp = new Intl.NumberFormat("id-ID").format(c.smtAccount.totalWeeklySales);
-              const desc = `NIK ${c.smtAccount.nik} · Furnipro ${c.smtAccount.furnipro ?? 0} · Total Week Sales Rp ${totalRp}`;
+              const clTag = c.smtAccount.cluster ? ` · ${c.smtAccount.cluster}` : "";
+              const desc = `NIK ${c.smtAccount.nik}${clTag} · Furnipro ${c.smtAccount.furnipro ?? 0} · Total Week Sales Rp ${totalRp}`;
               c.description = desc;
               if (c.behavior?.type === "landmark") {
                 c.behavior.statusLine = desc;
@@ -2622,12 +2672,29 @@ export class WorldStore {
             changed = true;
           }
         }
-        if (remote.managerResume) {
-          if (JSON.stringify(this.managerResume) !== JSON.stringify(remote.managerResume)) {
-            this.managerResume = remote.managerResume;
+        const incomingDeptAch =
+          (remote.deptAchievements && remote.deptAchievements.length > 0
+            ? remote.deptAchievements
+            : null) ??
+          (remote.managerResume?.deptAchievements && remote.managerResume.deptAchievements.length > 0
+            ? remote.managerResume.deptAchievements
+            : null);
+        if (incomingDeptAch) {
+          if (JSON.stringify(this.deptAchievements) !== JSON.stringify(incomingDeptAch)) {
+            this.deptAchievements = incomingDeptAch;
             changed = true;
           }
-        } else if (changed) {
+        }
+        if (remote.managerResume) {
+          const nextResume: ManagerResumeSummary =
+            this.deptAchievements.length > 0 && !remote.managerResume.deptAchievements?.length
+              ? { ...remote.managerResume, deptAchievements: this.deptAchievements }
+              : remote.managerResume;
+          if (JSON.stringify(this.managerResume) !== JSON.stringify(nextResume)) {
+            this.managerResume = nextResume;
+            changed = true;
+          }
+        } else if (changed || (this.deptAchievements.length > 0 && !this.managerResume.deptAchievements?.length)) {
           const allAcctProfiles = this.villagers
             .map((v) => v.smtAccount)
             .filter((a): a is SmtAccountProfile => Boolean(a));
@@ -2636,9 +2703,13 @@ export class WorldStore {
             this.smtMainTargets,
             this.smtTargets,
             this.weeklyTargets,
+            this.clusterTargets,
+            this.storeTarget,
+            this.deptAchievements,
           );
           this.topPerformers = recomputed.topPerformers;
           this.managerResume = recomputed.managerResume;
+          changed = true;
         }
         if (changed) {
           this.version += 1;

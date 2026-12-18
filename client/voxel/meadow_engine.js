@@ -5125,6 +5125,7 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
           commserTarget: currentWorld?.commserTarget ?? 1_000_000,
           weeklyTargets: currentWorld?.weeklyTargets || [],
           smtMainTargets: currentWorld?.smtMainTargets || [],
+          clusterTargets: currentWorld?.clusterTargets || {},
         });
       } else {
         clearCharacterSelection();
@@ -7305,6 +7306,7 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
         commserTarget: currentWorld?.commserTarget ?? 1_000_000,
         weeklyTargets: currentWorld?.weeklyTargets || [],
         smtMainTargets: currentWorld?.smtMainTargets || [],
+        clusterTargets: currentWorld?.clusterTargets || {},
       });
     }
     if (focusCamera) {

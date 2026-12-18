@@ -254,15 +254,34 @@ export interface ManagerMix8020Item {
   status: "Tercapai" | "Belum Tercapai";
 }
 
+export interface ManagerDeptAchievementItem {
+  deptCode: string;
+  deptName: string;
+  colJ: number;
+  colKDisplay: string;
+  colKPct: number;
+  mtdActual: number;
+  target: number;
+  mtdPct: number;
+}
+
 export interface ManagerResumeSummary {
   targetStore: number;
   mtdStore: number;
   stdTargetPerSmt: number;
+  clusterTargets?: Record<string, number>;
   stdCompliantCount: number;
   totalSmtCount: number;
   stdCompliantActualTotal: number;
-  stdCompliantList: Array<{ nik: string; name: string; actual: number }>;
+  stdCompliantList: Array<{
+    nik: string;
+    name: string;
+    cluster?: string | null;
+    target?: number;
+    actual: number;
+  }>;
   weeklyRankings: ManagerWeeklyRanking[];
+  deptAchievements?: ManagerDeptAchievementItem[];
   mix8020: {
     furnitureTarget80: number;
     accessorisTarget20: number;
@@ -309,6 +328,9 @@ export interface SmtAccountProfile {
   aliases?: string[];
   deptSales?: Record<string, number>;
   weeklyTargets?: number[];
+  cluster?: string | null;
+  clusterTarget?: number | null;
+  clusterSales?: number | null;
   avatar?: SmtAvatarAppearance;
 }
 
@@ -442,6 +464,7 @@ export interface WorldStateSnapshot {
   villagers: WorldVillager[];
   smtTargets?: SmtDeptTarget[];
   smtMainTargets?: SmtMainTarget[];
+  clusterTargets?: Record<string, number>;
   weeklyTargets?: number[];
   topPerformers?: TopSmtPerformer[];
   managerResume?: ManagerResumeSummary;

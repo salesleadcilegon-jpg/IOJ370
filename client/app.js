@@ -17,6 +17,10 @@ const hoverFeed = document.getElementById("hover-feed");
 const hoverStatus = document.getElementById("hover-status");
 const weaveToast = document.getElementById("weave-toast");
 
+const hudSidebar = document.getElementById("cam-controls");
+const hudSidebarList = document.getElementById("hud-sidebar-list");
+const sidebarMoveIndicator = document.getElementById("sidebar-move-indicator");
+const sidebarToggleBtn = document.getElementById("sidebar-toggle-btn");
 const camPanBtn = document.getElementById("cam-pan-btn");
 const camOrbitBtn = document.getElementById("cam-orbit-btn");
 const camWalkBtn = document.getElementById("cam-walk-btn");
@@ -199,6 +203,53 @@ function formatRp(val) {
   if (val === null || val === undefined || !Number.isFinite(val)) return "-";
   const sign = val < 0 ? "-" : "";
   return `${sign}Rp ${NUM_ID.format(Math.abs(Math.round(val)))}`;
+}
+
+function normalizeClusterLabel(raw) {
+  const s = String(raw || "").trim().toUpperCase().replace(/[_]+/g, " ").replace(/\s+/g, " ");
+  if (!s) return "";
+  if (s.includes("REGULER") || s === "REG") return "REGULER";
+  if (s === "APS" || s.includes(" APS") || s.includes("APS ")) return "APS";
+  if (s.includes("NEW COMER") || s.includes("NEWCOMER")) return "NEW COMER";
+  if (s.includes("RUPA")) return "RUPA-RUPA";
+  return s;
+}
+
+function getClusterTargetsMap(data) {
+  const out = {};
+  const allowed = new Set(["REGULER", "APS", "NEW COMER", "RUPA-RUPA"]);
+  const ct = data?.clusterTargets;
+  if (ct && typeof ct === "object") {
+    for (const [k, v] of Object.entries(ct)) {
+      const ck = normalizeClusterLabel(k);
+      const num = Number(v || 0);
+      if (ck && allowed.has(ck) && Number.isFinite(num) && num > 0) out[ck] = Math.round(num);
+    }
+  }
+  const mainList = Array.isArray(data?.smtMainTargets) ? data.smtMainTargets : [];
+  for (const mt of mainList) {
+    const lbl = String(mt?.label || "").toUpperCase();
+    const val = Number(mt?.value || 0);
+    if (!Number.isFinite(val) || val <= 0 || lbl.includes("STORE") || lbl.includes("TOKO") || lbl.includes("PERIOD") || lbl.includes("BULAN")) continue;
+    const ck = normalizeClusterLabel(lbl.replace(/^TARGET[\s_:-]+/i, ""));
+    if (ck && allowed.has(ck)) {
+      out[ck] = Math.round(val);
+    }
+  }
+  return out;
+}
+
+function getSmtMonthlyTarget(acct, data) {
+  if (!acct) return 0;
+  const explicit = Number(acct.clusterTarget || 0);
+  if (Number.isFinite(explicit) && explicit > 0) return Math.round(explicit);
+  const ck = normalizeClusterLabel(acct.cluster);
+  const map = getClusterTargetsMap(data);
+  if (ck && map[ck] > 0) return map[ck];
+  if (ck === "REGULER") return 255000000;
+  if (ck === "APS") return 235000000;
+  if (ck === "NEW COMER" || ck === "RUPA-RUPA") return 220000000;
+  return Number(data?.managerResume?.stdTargetPerSmt || 0);
 }
 
 function formatDateTimeId(isoStr) {
@@ -680,6 +731,45 @@ function syncWalkJoystickVisibility() {
   }
 }
 
+let activeSidebarTargetBtn = camPanBtn || null;
+
+function getCameraModeButton(mode) {
+  if (mode === "walk") return camWalkBtn;
+  if (mode === "orbit") return camOrbitBtn;
+  return camPanBtn;
+}
+
+function moveSidebarIndicatorTo(targetBtn) {
+  if (!hudSidebarList || !sidebarMoveIndicator) return;
+  const fallbackBtn = getCameraModeButton(currentCamMode);
+  let btn = targetBtn && !targetBtn.hidden ? targetBtn : fallbackBtn;
+  if (!btn || btn.hidden || btn.offsetHeight <= 0) {
+    btn = hudSidebarList.querySelector(".sidebar-nav-btn:not([hidden])");
+  }
+  if (!btn || btn.offsetHeight <= 0) {
+    sidebarMoveIndicator.classList.remove("is-visible");
+    return;
+  }
+  activeSidebarTargetBtn = btn;
+  const allBtns = hudSidebarList.querySelectorAll(".sidebar-nav-btn");
+  allBtns.forEach((el) => {
+    el.classList.toggle("is-sidebar-selected", el === btn);
+  });
+  sidebarMoveIndicator.style.setProperty("--ind-y", `${btn.offsetTop}px`);
+  sidebarMoveIndicator.style.setProperty("--ind-h", `${btn.offsetHeight}px`);
+  sidebarMoveIndicator.classList.add("is-visible");
+}
+
+function syncSidebarCollapseState(collapsed) {
+  if (!hudSidebar) return;
+  hudSidebar.classList.toggle("is-collapsed", Boolean(collapsed));
+  if (sidebarToggleBtn) {
+    sidebarToggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    sidebarToggleBtn.title = collapsed ? "Buka menu sidebar" : "Ciutkan sidebar";
+  }
+  requestAnimationFrame(() => moveSidebarIndicatorTo(activeSidebarTargetBtn));
+}
+
 function syncCameraModeUI(mode) {
   currentCamMode = mode;
   const isPan = mode === "pan";
@@ -697,6 +787,7 @@ function syncCameraModeUI(mode) {
     camWalkBtn.classList.toggle("is-active", isWalk);
     camWalkBtn.setAttribute("aria-pressed", isWalk ? "true" : "false");
   }
+  moveSidebarIndicatorTo(getCameraModeButton(mode));
   syncWalkJoystickVisibility();
   if (walkEscHintBtn) {
     walkEscHintBtn.hidden = isOgCapture || !isWalk || isMobileWalkViewport();
@@ -880,11 +971,21 @@ function renderManagerResume() {
   const kpiGrid = document.createElement("div");
   kpiGrid.className = "mgr-resume-kpi-grid";
 
+  const clusterMap = getClusterTargetsMap(worldData || { clusterTargets: mr.clusterTargets });
+  const clusterSummaryParts = ["REGULER", "APS", "NEW COMER", "RUPA-RUPA"]
+    .filter((k) => Number(clusterMap[k] || mr.clusterTargets?.[k] || 0) > 0)
+    .map((k) => {
+      const val = Number(clusterMap[k] || mr.clusterTargets?.[k] || 0);
+      return `${k} ${Math.round(val / 1_000_000)} Jt`;
+    });
+
   const kpis = [
     {
       lbl: "TARGET STORE",
       val: formatRp(mr.targetStore || 0),
-      sub: `Std/SMT: ${formatRp(mr.stdTargetPerSmt || 0)}`,
+      sub: clusterSummaryParts.length > 0
+        ? clusterSummaryParts.join(" · ")
+        : `Std/SMT: ${formatRp(mr.stdTargetPerSmt || 0)}`,
     },
     {
       lbl: "MTD CAPAIAN STORE",
@@ -892,7 +993,7 @@ function renderManagerResume() {
       sub: mr.targetStore > 0 ? `${storePct}% dari Target Store` : "Akumulasi Aktual",
     },
     {
-      lbl: "SMT MEMENUHI STD",
+      lbl: "SMT CAPAI TARGET",
       val: `${mr.stdCompliantCount || 0} / ${mr.totalSmtCount || 0} SMT`,
       sub: `Aktual: ${formatRp(mr.stdCompliantActualTotal || 0)}`,
     },
@@ -914,12 +1015,120 @@ function renderManagerResume() {
   }
   infoMgrResumeBody.appendChild(kpiGrid);
 
-  // 2. SMT yang Memenuhi Standar (Tgl 1 s/d Akhir Bulan)
+  // 1B. Pencapaian Departemen AKUN MGR (Kolom H–M)
+  const deptAchList = Array.isArray(mr.deptAchievements) ? mr.deptAchievements : [];
+  const deptBlock = document.createElement("div");
+  deptBlock.className = "mgr-resume-block";
+  const deptTitle = document.createElement("div");
+  deptTitle.className = "mgr-resume-block-title";
+  deptTitle.textContent = `Pencapaian Departemen (Sheet AKUN MGR · Kolom H–M) · ${deptAchList.length} Dept`;
+  deptBlock.appendChild(deptTitle);
+
+  if (deptAchList.length === 0) {
+    const emptyDept = document.createElement("div");
+    emptyDept.className = "mgr-resume-row";
+    emptyDept.textContent = "Data pencapaian departemen dari sheet AKUN MGR kolom H–M belum tersedia.";
+    deptBlock.appendChild(emptyDept);
+  } else {
+    let sumColJ = 0;
+    let sumMtd = 0;
+    let sumTarget = 0;
+    for (const d of deptAchList) {
+      sumColJ += Number(d.colJ || 0);
+      sumMtd += Number(d.mtdActual || 0);
+      sumTarget += Number(d.target || 0);
+    }
+    const overallPct = sumTarget > 0 ? Math.round((sumMtd / sumTarget) * 1000) / 10 : 0;
+
+    const sumRow = document.createElement("div");
+    sumRow.className = "mgr-dept-summary-row";
+    const s1 = document.createElement("span");
+    s1.textContent = `Total MTD (L): ${formatRp(sumMtd)}`;
+    const s2 = document.createElement("span");
+    s2.textContent = `Target (M): ${formatRp(sumTarget)}`;
+    const s3 = document.createElement("span");
+    s3.textContent = `Capai: ${overallPct.toFixed(1)}%${sumColJ > 0 ? ` · Col J: ${formatRp(sumColJ)}` : ""}`;
+    sumRow.append(s1, s2, s3);
+    deptBlock.appendChild(sumRow);
+
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "mgr-dept-table-wrap";
+    const table = document.createElement("table");
+    table.className = "mgr-dept-table";
+    table.setAttribute("aria-label", "Pencapaian Departemen AKUN MGR Kolom H sampai M");
+
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    const headers = [
+      { label: "H · KODE", num: false },
+      { label: "I · DEPARTEMEN", num: false },
+      { label: "J · HARIAN", num: true },
+      { label: "K · %", num: true },
+      { label: "L · MTD", num: true },
+      { label: "M · TARGET", num: true },
+      { label: "CAPAI", num: true },
+    ];
+    for (const h of headers) {
+      const th = document.createElement("th");
+      if (h.num) th.className = "is-num";
+      th.textContent = h.label;
+      hr.appendChild(th);
+    }
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    for (const item of deptAchList) {
+      const tr = document.createElement("tr");
+
+      const tdCode = document.createElement("td");
+      tdCode.className = "mgr-dept-code-cell";
+      tdCode.textContent = item.deptCode || "-";
+
+      const tdName = document.createElement("td");
+      tdName.className = "mgr-dept-name-cell";
+      tdName.title = item.deptName || item.deptCode || "-";
+      tdName.textContent = item.deptName || item.deptCode || "-";
+
+      const tdJ = document.createElement("td");
+      tdJ.className = "is-num";
+      tdJ.textContent = item.colJ > 0 ? NUM_ID.format(Math.round(item.colJ)) : "0";
+
+      const tdK = document.createElement("td");
+      tdK.className = "is-num";
+      tdK.textContent = item.colKDisplay || `${Number(item.colKPct || 0).toFixed(2)}%`;
+
+      const tdL = document.createElement("td");
+      tdL.className = "is-num";
+      tdL.textContent = item.mtdActual > 0 ? NUM_ID.format(Math.round(item.mtdActual)) : "0";
+
+      const tdM = document.createElement("td");
+      tdM.className = "is-num";
+      tdM.textContent = item.target > 0 ? NUM_ID.format(Math.round(item.target)) : "0";
+
+      const tdPct = document.createElement("td");
+      tdPct.className = "is-num";
+      const pctVal = Number(item.mtdPct || 0);
+      const badge = document.createElement("span");
+      badge.className = `mgr-dept-pct-badge ${pctVal >= 100 ? "is-hit" : pctVal >= 60 ? "is-mid" : "is-low"}`;
+      badge.textContent = `${pctVal.toFixed(1)}%`;
+      tdPct.appendChild(badge);
+
+      tr.append(tdCode, tdName, tdJ, tdK, tdL, tdM, tdPct);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+    deptBlock.appendChild(tableWrap);
+  }
+  infoMgrResumeBody.appendChild(deptBlock);
+
+  // 2. SMT yang Memenuhi Target Cluster (REGULER, APS, NEW COMER, RUPA-RUPA)
   const stdBlock = document.createElement("div");
   stdBlock.className = "mgr-resume-block";
   const stdTitle = document.createElement("div");
   stdTitle.className = "mgr-resume-block-title";
-  stdTitle.textContent = `Total Actual SMT Memenuhi STD Tgl 1 – Akhir Bulan (${mr.stdCompliantCount}/${mr.totalSmtCount})`;
+  stdTitle.textContent = `SMT Mencapai Target Cluster Tgl 1 – Akhir Bulan (${mr.stdCompliantCount}/${mr.totalSmtCount})`;
   stdBlock.appendChild(stdTitle);
   const stdList = document.createElement("div");
   stdList.className = "mgr-resume-list";
@@ -927,7 +1136,7 @@ function renderManagerResume() {
   if (stdItems.length === 0) {
     const emptyRow = document.createElement("div");
     emptyRow.className = "mgr-resume-row";
-    emptyRow.textContent = "Belum ada SMT yang memenuhi standar target bulanan.";
+    emptyRow.textContent = "Belum ada SMT yang mencapai target cluster bulanan.";
     stdList.appendChild(emptyRow);
   } else {
     for (const st of stdItems) {
@@ -937,8 +1146,15 @@ function renderManagerResume() {
       main.className = "mgr-resume-row-main";
       const t = document.createElement("div");
       t.className = "mgr-resume-row-title";
-      t.textContent = `${st.name} (NIK ${st.nik})`;
+      const clLabel = st.cluster ? ` · ${st.cluster}` : "";
+      t.textContent = `${st.name} (NIK ${st.nik}${clLabel})`;
       main.appendChild(t);
+      if (st.target > 0) {
+        const sub = document.createElement("div");
+        sub.className = "mgr-resume-row-sub";
+        sub.textContent = `Target Cluster: ${formatRp(st.target)} (${Math.round((st.actual / st.target) * 100)}%)`;
+        main.appendChild(sub);
+      }
       const badge = document.createElement("span");
       badge.className = "mgr-status-badge is-hit";
       badge.textContent = formatRp(st.actual);
@@ -1051,12 +1267,20 @@ function downloadManagerInfoFile() {
   }
 
   if (mr) {
+    const dlClusters = getClusterTargetsMap(worldData || { clusterTargets: mr.clusterTargets });
     lines.push("", "[RESUME AKUN MANAGER]");
     lines.push(`Target Store         : ${formatRp(mr.targetStore || 0)}`);
     lines.push(`MTD Capaian Store    : ${formatRp(mr.mtdStore || 0)}`);
+    for (const k of ["REGULER", "APS", "NEW COMER", "RUPA-RUPA"]) {
+      const val = dlClusters[k] || mr.clusterTargets?.[k];
+      if (val > 0) lines.push(`Target ${k.padEnd(13)} : ${formatRp(val)}`);
+    }
     lines.push(
-      `SMT Memenuhi STD     : ${mr.stdCompliantCount || 0} / ${mr.totalSmtCount || 0} SMT (Actual: ${formatRp(mr.stdCompliantActualTotal || 0)})`,
+      `SMT Capai Target     : ${mr.stdCompliantCount || 0} / ${mr.totalSmtCount || 0} SMT (Actual: ${formatRp(mr.stdCompliantActualTotal || 0)})`,
     );
+    for (const st of mr.stdCompliantList || []) {
+      lines.push(`  * ${st.name} (NIK ${st.nik}${st.cluster ? ` · ${st.cluster}` : ""}): ${formatRp(st.actual)}${st.target ? ` / ${formatRp(st.target)}` : ""}`);
+    }
     lines.push("", "Capaian Weekly (Tertinggi -> Terendah):");
     for (const wk of mr.weeklyRankings || []) {
       lines.push(
@@ -1072,6 +1296,15 @@ function downloadManagerInfoFile() {
       lines.push(
         `- ${item.name} (NIK ${item.nik}): ${item.status} (${item.furnPct}% Furn / ${item.accPct}% Acc | Furn ${formatRp(item.furniture)}, Acc ${formatRp(item.accessoris)})`,
       );
+    }
+    const deptAch = Array.isArray(mr.deptAchievements) ? mr.deptAchievements : [];
+    if (deptAch.length > 0) {
+      lines.push("", "Pencapaian Departemen (Sheet AKUN MGR Kolom H–M):");
+      for (const d of deptAch) {
+        lines.push(
+          `- ${d.deptCode} | ${d.deptName}: MTD ${formatRp(d.mtdActual)} / Target ${formatRp(d.target)} (${Number(d.mtdPct || 0).toFixed(1)}%) | Col J ${formatRp(d.colJ)} | K ${d.colKDisplay}`,
+        );
+      }
     }
   }
 
@@ -1255,7 +1488,15 @@ function renderSmtHologramPanel(villagerData) {
     holoAvatarWrap.appendChild(fallbackSpan);
   }
 
-  holoNik.textContent = `NIK ${acct.nik}`;
+  const clusterLabel = normalizeClusterLabel(acct.cluster);
+  const smtMonthlyTarget = getSmtMonthlyTarget(acct, worldData);
+  const deptSalesMap = acct.deptSales && typeof acct.deptSales === "object" ? acct.deptSales : {};
+  const deptSalesTotal = Object.values(deptSalesMap).reduce((sum, v) => sum + (Number(v) || 0), 0);
+  const smtActualMonthly =
+    Math.max(Number(acct.totalWeeklySales || 0), deptSalesTotal) || Number(acct.clusterSales || 0);
+  const monthlyPct = smtMonthlyTarget > 0 ? Math.round((smtActualMonthly / smtMonthlyTarget) * 100) : null;
+
+  holoNik.textContent = clusterLabel ? `NIK ${acct.nik} · CLUSTER ${clusterLabel}` : `NIK ${acct.nik}`;
   holoName.textContent = acct.name;
   holoSummarySub.textContent = acct.bestWeekLabel
     ? `${acct.activeWeeksCount}/6 minggu aktif · Puncak ${acct.bestWeekLabel}`
@@ -1334,23 +1575,34 @@ function renderSmtHologramPanel(villagerData) {
     holoKpiGrid.appendChild(card);
   }
 
-  // API_MASTER AA3:AB6 Target Value SMT + 80% Furniture / 20% Accessoris status pill
+  // Cluster Target (NEW COMER, RUPA-RUPA, APS, REGULER) + 80% Furniture / 20% Accessoris status pill
   if (holoMainTargets) {
     const mainList = Array.isArray(worldData?.smtMainTargets) ? worldData.smtMainTargets : [];
     const furnVal = Number(acct.furniture || 0);
     const accVal = Number(acct.accessoris || 0);
     const mainFurn = mainList.find((t) => /FURN/i.test(t.label) && !/PRO/i.test(t.label));
     const mainAcc = mainList.find((t) => /ACC/i.test(t.label));
+    const furnTarget80 = mainFurn?.value > 0 ? mainFurn.value : Math.round(smtMonthlyTarget * 0.8);
+    const accTarget20 = mainAcc?.value > 0 ? mainAcc.value : Math.round(smtMonthlyTarget * 0.2);
     const mixMet =
-      mainFurn?.value > 0 && mainAcc?.value > 0
-        ? furnVal >= mainFurn.value && accVal >= mainAcc.value
+      furnTarget80 > 0 && accTarget20 > 0
+        ? furnVal >= furnTarget80 && accVal >= accTarget20
         : furnVal > 0 && accVal > 0 && (furnVal / (furnVal + accVal) >= 0.8 || accVal / (furnVal + accVal) >= 0.2);
 
     holoMainTargets.innerHTML = "";
-    for (const mt of mainList) {
+    if (smtMonthlyTarget > 0) {
+      const ownPill = document.createElement("span");
+      ownPill.className = "holo-cluster-target-pill";
+      ownPill.textContent = `Target ${clusterLabel || "SMT"}: ${formatRp(smtMonthlyTarget)}${monthlyPct !== null ? ` (${monthlyPct}%)` : ""}`;
+      holoMainTargets.appendChild(ownPill);
+    }
+    const clusterTargetsMap = getClusterTargetsMap(worldData);
+    for (const cname of ["REGULER", "APS", "NEW COMER", "RUPA-RUPA"]) {
+      const cval = Number(clusterTargetsMap[cname] || 0);
+      if (!cval) continue;
       const chip = document.createElement("span");
-      chip.className = "holo-main-chip";
-      chip.textContent = `${mt.label}: ${formatRp(mt.value)}`;
+      chip.className = `holo-main-chip${clusterLabel === cname ? " is-active" : ""}`;
+      chip.textContent = `${cname}: ${Math.round(cval / 1_000_000)} Jt`;
       holoMainTargets.appendChild(chip);
     }
     const mixPill = document.createElement("span");
@@ -1409,14 +1661,17 @@ function renderSmtHologramPanel(villagerData) {
 
   const targets = Array.isArray(worldData?.smtTargets) ? worldData.smtTargets : [];
   renderHoloTargetsTable(targets, acct);
-  if (targets.length > 0) {
+  if (targets.length > 0 || smtMonthlyTarget > 0) {
     const totalTargetPerSmt = targets.reduce((sum, t) => sum + Number(t?.targetPerSmt || 0), 0);
     const deptSalesEntries = Object.values(acct.deptSales || {});
     const totalDeptAch = deptSalesEntries.reduce((sum, v) => sum + (Number(v) || 0), 0);
     const hasDeptSync = Boolean(worldData?.masterPenjualanSynced) || deptSalesEntries.length > 0;
+    const clusterFoot = smtMonthlyTarget > 0
+      ? `Target ${clusterLabel || "SMT"}: ${formatRp(smtMonthlyTarget)}${monthlyPct !== null ? ` (${monthlyPct}%)` : ""} · `
+      : "";
     holoTargetFoot.textContent = hasDeptSync
-      ? `Capaian Dept (MASTER PENJUALAN SMT): ${formatRp(totalDeptAch)} / Target ${formatRp(totalTargetPerSmt)} · Target Furnipro ${furniproTarget} · Comser ${formatRp(commserTarget)}.`
-      : `Target ${targets.length} Dept (AC10:AC36): ${formatRp(totalTargetPerSmt)} / SMT · Target Furnipro ${furniproTarget} · Comser ${formatRp(commserTarget)}.`;
+      ? `${clusterFoot}Capaian Dept: ${formatRp(totalDeptAch)} / ${formatRp(totalTargetPerSmt)} · Furnipro ${furniproTarget} · Comser ${formatRp(commserTarget)}.`
+      : `${clusterFoot}Target ${targets.length} Dept: ${formatRp(totalTargetPerSmt)} · Furnipro ${furniproTarget} · Comser ${formatRp(commserTarget)}.`;
     holoTargetFoot.hidden = false;
   } else {
     holoTargetFoot.hidden = true;
@@ -1466,7 +1721,8 @@ function renderSmtDirectoryList(query = "") {
     const acct = v.smtAccount;
     return (
       String(v.name || "").toLowerCase().includes(q) ||
-      String(acct?.nik || "").toLowerCase().includes(q)
+      String(acct?.nik || "").toLowerCase().includes(q) ||
+      String(acct?.cluster || "").toLowerCase().includes(q)
     );
   });
 
@@ -1484,9 +1740,14 @@ function renderSmtDirectoryList(query = "") {
     nameEl.textContent = acct ? `${acct.nik} · ${acct.name}` : v.name;
     const metaEl = document.createElement("div");
     metaEl.className = "smt-dir-meta";
-    metaEl.textContent = acct
-      ? `Furnipro ${acct.furnipro ?? 0} · ${acct.activeWeeksCount} minggu aktif`
-      : "Akun SMT";
+    if (acct) {
+      const clName = normalizeClusterLabel(acct.cluster);
+      const clTarget = getSmtMonthlyTarget(acct, worldData);
+      const clTag = clName ? `${clName}${clTarget > 0 ? ` (${Math.round(clTarget / 1_000_000)} Jt)` : ""} · ` : "";
+      metaEl.textContent = `${clTag}Furnipro ${acct.furnipro ?? 0} · ${acct.activeWeeksCount} minggu`;
+    } else {
+      metaEl.textContent = "Akun SMT";
+    }
     main.append(nameEl, metaEl);
 
     const salesEl = document.createElement("div");
@@ -2164,6 +2425,7 @@ function syncAuthButtonUI() {
     renderVenueDialog();
   }
   syncWalkJoystickVisibility();
+  requestAnimationFrame(() => moveSidebarIndicatorTo(activeSidebarTargetBtn || getCameraModeButton(currentCamMode)));
 }
 
 function getVillagerSavedAvatar(villagerId) {
@@ -2948,6 +3210,7 @@ avatarDialog?.addEventListener("close", () => {
   lastAvatarSavedFlag = false;
   avatarBtn?.blur();
   queueMicrotask(() => avatarBtn?.blur());
+  moveSidebarIndicatorTo(getCameraModeButton(currentCamMode));
 });
 
 avatarDialog?.querySelector('[data-cb-action="wave"]')?.addEventListener("click", () => {
@@ -2958,17 +3221,39 @@ avatarDialog?.querySelector('[data-cb-action="wave"]')?.addEventListener("click"
 syncAvatarSwatchDot(engine?.getLocalAppearance?.() || characterBuilder?.getAppearance?.());
 syncAuthButtonUI();
 
+if (window.innerWidth <= 680) {
+  syncSidebarCollapseState(true);
+} else {
+  requestAnimationFrame(() => moveSidebarIndicatorTo(getCameraModeButton(currentCamMode)));
+}
+
+sidebarToggleBtn?.addEventListener("click", () => {
+  const isNowCollapsed = !hudSidebar?.classList.contains("is-collapsed");
+  syncSidebarCollapseState(isNowCollapsed);
+  sidebarToggleBtn.blur();
+});
+
+if (typeof ResizeObserver !== "undefined" && hudSidebarList) {
+  const sbResizeObs = new ResizeObserver(() => {
+    moveSidebarIndicatorTo(activeSidebarTargetBtn || getCameraModeButton(currentCamMode));
+  });
+  sbResizeObs.observe(hudSidebarList);
+}
+
 infoCenterBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(infoCenterBtn);
   infoCenterBtn.blur();
   openInfoCenterDialog(false);
 });
 
 managerInfoBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(managerInfoBtn);
   managerInfoBtn.blur();
   openInfoCenterDialog(false);
 });
 
 mgrResumeBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(mgrResumeBtn);
   mgrResumeBtn.blur();
   openInfoCenterDialog(true);
 });
@@ -3074,14 +3359,21 @@ infoCenterCloseBtn?.addEventListener("click", closeInfoCenterDialog);
 infoCenterDialog?.addEventListener("click", (e) => {
   if (e.target === infoCenterDialog) closeInfoCenterDialog();
 });
+infoCenterDialog?.addEventListener("close", () => {
+  moveSidebarIndicatorTo(getCameraModeButton(currentCamMode));
+});
 
 venuesBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(venuesBtn);
   venuesBtn.blur();
   openVenueDialog(activeVenueId);
 });
 venueCloseBtn?.addEventListener("click", closeVenueDialog);
 venueDialog?.addEventListener("click", (e) => {
   if (e.target === venueDialog) closeVenueDialog();
+});
+venueDialog?.addEventListener("close", () => {
+  moveSidebarIndicatorTo(getCameraModeButton(currentCamMode));
 });
 [venueTabFoodcourt, venueTabCarousel, venueTabCoaster, venueTabFishing].forEach((tabEl) => {
   tabEl?.addEventListener("click", () => {
@@ -3285,11 +3577,13 @@ mgrAnnClearBtn?.addEventListener("click", async () => {
 });
 
 accountSwitchBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(accountSwitchBtn);
   accountSwitchBtn.blur();
   logoutCurrentSession();
 });
 
 avatarBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(avatarBtn);
   avatarBtn?.blur();
   if (!smtAuthSession) {
     openAuthGate({ showCharStep: false });
@@ -3311,14 +3605,17 @@ walkEscHintBtn?.addEventListener("click", () => {
 window.__geminIslandCharacterBuilder = characterBuilder;
 
 camPanBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(camPanBtn);
   engine.setDragMode("pan");
 });
 
 camOrbitBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(camOrbitBtn);
   engine.setDragMode("orbit");
 });
 
 camWalkBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(camWalkBtn);
   hoverCard.hidden = true;
   if (engine.isFirstPerson()) {
     engine.setDragMode("pan");
@@ -3329,6 +3626,7 @@ camWalkBtn?.addEventListener("click", () => {
 });
 
 recenterBtn?.addEventListener("click", () => {
+  moveSidebarIndicatorTo(recenterBtn);
   engine.recenterCamera();
   engine.setDragMode("pan");
 });
@@ -3346,6 +3644,7 @@ window.addEventListener(
 
 window.addEventListener("resize", () => {
   syncWalkJoystickVisibility();
+  moveSidebarIndicatorTo(activeSidebarTargetBtn || getCameraModeButton(currentCamMode));
   if (walkEscHintBtn) {
     walkEscHintBtn.hidden = isOgCapture || currentCamMode !== "walk" || isMobileWalkViewport();
   }
@@ -3654,6 +3953,10 @@ async function fetchWorldFromGasFallback() {
 
     const accts = Array.isArray(gas.accounts) ? gas.accounts : [];
     const stats = gas.smtStatsByNik && typeof gas.smtStatsByNik === "object" ? gas.smtStatsByNik : {};
+    const clusterTargets = getClusterTargetsMap({
+      clusterTargets: gas.clusterTargets || baseWorld.clusterTargets,
+      smtMainTargets: Array.isArray(gas.smtMainTargets) && gas.smtMainTargets.length > 0 ? gas.smtMainTargets : baseWorld.smtMainTargets,
+    });
     const names = [];
     for (const a of accts) {
       if (a?.name) names.push(a.name);
@@ -3664,9 +3967,14 @@ async function fetchWorldFromGasFallback() {
       const nik = String(acct.nik || "").trim();
       const st = stats[nik];
       const nextDept = gas.deptSalesByNik?.[nik] || st?.deptSales || acct.deptSales || {};
+      const cluster = normalizeClusterLabel(st?.cluster ?? acct.cluster) || null;
+      const explicitCt = Number(st?.clusterTarget || acct.clusterTarget || 0);
+      const clusterTarget = explicitCt > 0 ? explicitCt : (cluster && clusterTargets[cluster]) || null;
       if (!st) {
         return {
           ...acct,
+          cluster,
+          clusterTarget,
           deptSales: nextDept,
           weeklyTargets: Array.isArray(gas.weeklyTargets) && gas.weeklyTargets.length > 0 ? gas.weeklyTargets : acct.weeklyTargets,
         };
@@ -3674,6 +3982,9 @@ async function fetchWorldFromGasFallback() {
       return {
         ...acct,
         name: acct.name || st.name || fallbackName || nik,
+        cluster,
+        clusterTarget,
+        clusterSales: st.clusterSales ?? acct.clusterSales ?? null,
         furnipro: st.furnipro ?? acct.furnipro ?? null,
         commser: st.commser ?? acct.commser ?? null,
         furniture: st.furniture ?? acct.furniture ?? null,
@@ -3709,6 +4020,8 @@ async function fetchWorldFromGasFallback() {
       : accts.map((a, idx) => {
           const nik = String(a.nik || "").trim();
           const st = stats[nik] || {};
+          const cluster = normalizeClusterLabel(st.cluster ?? a.cluster) || null;
+          const clusterTarget = Number(st.clusterTarget || a.clusterTarget || (cluster && clusterTargets[cluster]) || 0) || null;
           return {
             id: `smt-char-${nik || idx}`,
             name: String(a.name || nik),
@@ -3717,6 +4030,9 @@ async function fetchWorldFromGasFallback() {
               nik,
               name: String(a.name || nik),
               displayName: `${nik} · ${a.name || nik}`,
+              cluster,
+              clusterTarget,
+              clusterSales: st.clusterSales ?? null,
               furnipro: st.furnipro ?? null,
               commser: st.commser ?? null,
               furniture: st.furniture ?? null,
@@ -3739,7 +4055,8 @@ async function fetchWorldFromGasFallback() {
       if (!c?.smtAccount) return c;
       const nextAcct = applyStatToAccount(c.smtAccount, c.name);
       const totalRp = new Intl.NumberFormat("id-ID").format(Number(nextAcct?.totalWeeklySales || 0));
-      const desc = `NIK ${nextAcct.nik} · Furnipro ${nextAcct.furnipro ?? 0} · Total Week Sales Rp ${totalRp}`;
+      const clTag = nextAcct.cluster ? ` · ${nextAcct.cluster}` : "";
+      const desc = `NIK ${nextAcct.nik}${clTag} · Furnipro ${nextAcct.furnipro ?? 0} · Total Week Sales Rp ${totalRp}`;
       return {
         ...c,
         description: desc,
@@ -3761,6 +4078,7 @@ async function fetchWorldFromGasFallback() {
         Array.isArray(gas.smtMainTargets) && gas.smtMainTargets.length > 0
           ? gas.smtMainTargets
           : baseWorld.smtMainTargets || [],
+      clusterTargets,
       weeklyTargets:
         Array.isArray(gas.weeklyTargets) && gas.weeklyTargets.length > 0
           ? gas.weeklyTargets

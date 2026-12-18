@@ -161,6 +161,7 @@ export async function handleApiRequest(
           })),
           deptTargets: snap.smtTargets ?? smt.deptTargets,
           smtMainTargets: snap.smtMainTargets ?? smt.smtMainTargets,
+          clusterTargets: snap.clusterTargets ?? smt.clusterTargets,
           weeklyTargets: snap.weeklyTargets ?? smt.weeklyTargets,
           topPerformers: snap.topPerformers ?? smt.topPerformers,
           managerResume: snap.managerResume ?? smt.managerResume,

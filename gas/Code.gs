@@ -39,6 +39,7 @@ var DEPT_CONTRIB_SHEETS = ["REGULER", "APS", "NEW COMER", "RUPA-RUPA"];
 var SHEET_AVATAR_CUSTOM = "AVATAR_CUSTOM";
 var SHEET_INFORMASI_J370 = "INFORMASI_J370";
 var SHEET_MANAGER = "MANAGER";
+var SHEET_AKUN_MGR = "AKUN MGR";
 var DEFAULT_ISLAND_TITLE = "ISLAND OF J370";
 
 var TARGET_FURNIPRO = 40;
@@ -443,36 +444,71 @@ function findAccountByNikOrName_(ss, nik, name) {
   return null;
 }
 
+function normalizeClusterName_(raw) {
+  var s = String(raw || "").trim().toUpperCase().replace(/[_]+/g, " ").replace(/\s+/g, " ");
+  if (!s) return null;
+  if (s.indexOf("REGULER") !== -1 || s === "REG") return "REGULER";
+  if (s === "APS" || s.indexOf(" APS") !== -1 || s.indexOf("APS ") !== -1) return "APS";
+  if (s.indexOf("NEW COMER") !== -1 || s.indexOf("NEWCOMER") !== -1) return "NEW COMER";
+  if (s.indexOf("RUPA") !== -1) return "RUPA-RUPA";
+  return s.slice(0, 24);
+}
+
+function resolveClusterTarget_(cluster, rowTargets, clusterTargets) {
+  var ck = normalizeClusterName_(cluster);
+  if (!ck) return null;
+  if (rowTargets && rowTargets[ck] > 0) return rowTargets[ck];
+  if (clusterTargets && clusterTargets[ck] > 0) return clusterTargets[ck];
+  if (ck === "REGULER") return 255000000;
+  if (ck === "APS") return 235000000;
+  if (ck === "NEW COMER" || ck === "RUPA-RUPA") return 220000000;
+  return null;
+}
+
 /**
  * Membaca data utama dari `API_MASTER`:
- * - Kolom AA & AB baris 3..6: Target Value SMT (`smtMainTargets`)
- * - Kolom AA..AC baris 10..36: Target Dept (`deptTargets`)
- * - Baris SMT: Q = Furnipro, R = Commser, S = Furniture, T = Accessoris, U = Foto
+ * - Kolom AA1:AB10: Parameter TARGET_REGULER, TARGET_APS, TARGET_NEW_COMER, TARGET_RUPA_RUPA, TARGET_STORE
+ * - Kolom AA10:AC36: Target Dept (`deptTargets`)
+ * - Baris SMT: C=CLUSTER, H=TOTAL SALES, J..O=TARGET WEEK 1..6, Q..U=Furnipro..Foto, V..Y=Target Cluster
  */
 function readApiMasterData_(ss, akunList) {
   var sh = findSheetFlexible_(ss, SHEET_API_MASTER);
   if (!sh) {
-    return { smtMainTargets: [], deptTargets: [], metricsByNik: {} };
+    return { smtMainTargets: [], clusterTargets: {}, storeTargetFromApi: 0, deptTargets: [], metricsByNik: {} };
   }
 
-  // 1. AA3:AB8 Target Value SMT + TARGET_STORE
-  var mainRange = sh.getRange("AA3:AB8");
+  // 1. AA1:AB10 Parameter Target per Cluster + TARGET_STORE
+  var mainRowsToRead = Math.min(10, Math.max(8, sh.getLastRow()));
+  var mainRange = sh.getRange(1, 27, mainRowsToRead, 2);
   var mainDisp = mainRange.getDisplayValues();
   var mainRaw = mainRange.getValues();
   var smtMainTargets = [];
+  var clusterTargets = {};
+  var seenClusterLabel = {};
   var storeTargetFromApi = 0;
+
   for (var m = 0; m < mainDisp.length; m++) {
     var lbl = String(mainDisp[m][0] || "").trim();
+    var lblUp = lbl.toUpperCase();
     var hasNum = hasCellNumeric_(mainRaw[m][1], mainDisp[m][1]);
     var numVal = hasNum ? readCellNumeric_(mainRaw[m][1], mainDisp[m][1]) : 0;
-    if (lbl.toUpperCase().indexOf("STORE") !== -1 && numVal > 0) {
-      storeTargetFromApi = numVal;
+    if (!lblUp || numVal <= 0) continue;
+    if (lblUp.indexOf("PERIOD") !== -1 || lblUp.indexOf("BULAN") !== -1 || lblUp.indexOf("LOGO") !== -1) {
+      continue;
     }
-    if (m < 4 && (lbl || hasNum)) {
-      smtMainTargets.push({
-        label: lbl || ("Target " + (m + 1)),
-        value: numVal
-      });
+    if (lblUp.indexOf("STORE") !== -1 || lblUp.indexOf("TOKO") !== -1) {
+      if (numVal > storeTargetFromApi) storeTargetFromApi = numVal;
+      continue;
+    }
+    if (lblUp.indexOf("TARGET") === 0) {
+      var ck = normalizeClusterName_(lblUp.replace(/^TARGET[\s_:-]+/, ""));
+      if (ck === "REGULER" || ck === "APS" || ck === "NEW COMER" || ck === "RUPA-RUPA") {
+        clusterTargets[ck] = numVal;
+        if (!seenClusterLabel[ck]) {
+          seenClusterLabel[ck] = true;
+          smtMainTargets.push({ label: ck, value: numVal });
+        }
+      }
     }
   }
 
@@ -483,7 +519,7 @@ function readApiMasterData_(ss, akunList) {
   var deptTargets = [];
   for (var d = 0; d < deptDisp.length; d++) {
     var code = String(deptDisp[d][0] || "").trim().toUpperCase();
-    if (!code || code === "KODE DEPT" || code === "TOTAL") continue;
+    if (!code || code === "KODE DEPT" || code === "TOTAL" || code === "PARAMETER") continue;
     deptTargets.push({
       label: code,
       code: code,
@@ -510,9 +546,9 @@ function readApiMasterData_(ss, akunList) {
     }
   }
 
-  // 3. Capaian SMT per baris (Q: Furnipro, R: Commser, S: Furniture, T: Accessoris, U: Foto)
+  // 3. Capaian & Cluster SMT per baris (C: Cluster, H: Total Sales, J..O: Target W1-W6, Q..U: metrics/photo, V..Y: Target Cluster)
   var lastRow = sh.getLastRow();
-  var lastCol = Math.max(21, sh.getLastColumn());
+  var lastCol = Math.max(25, sh.getLastColumn());
   var metricsByNik = {};
   if (lastRow >= 2) {
     var disp = sh.getRange(1, 1, lastRow, lastCol).getDisplayValues();
@@ -527,12 +563,15 @@ function readApiMasterData_(ss, akunList) {
       var rRow = raw[r];
       var nik = normalizeNik_(dRow[0]);
       var rawName = String(dRow[1] || "").trim();
-      if (!nik && !rawName) continue;
+      if (!nik && (!rawName || /employees?/i.test(rawName))) continue;
 
-      var matched = nik && akunByNik[nik] ? akunByNik[nik] : null;
-      if (!matched && rawName) {
-        var norm = normalizeSmtName_(rawName);
-        var loose = normalizeSmtLooseKey_(rawName);
+      var matched = null;
+      var byNik = nik && akunByNik[nik] ? akunByNik[nik] : null;
+      var norm = normalizeSmtName_(rawName);
+      var loose = normalizeSmtLooseKey_(rawName);
+      if (byNik && (!norm || byNik.normName === norm || normalizeSmtLooseKey_(byNik.name) === loose || byNik.normName.indexOf(norm) === 0 || norm.indexOf(byNik.normName) === 0)) {
+        matched = byNik;
+      } else if (rawName) {
         for (var a = 0; a < akunList.length; a++) {
           var acct = akunList[a];
           if (
@@ -545,9 +584,45 @@ function readApiMasterData_(ss, akunList) {
           }
         }
       }
+      if (!matched && byNik) matched = byNik;
       if (!matched) continue;
 
+      var cluster = normalizeClusterName_(dRow[2]);
+      var clusterSales = hasCellNumeric_(rRow[7], dRow[7]) ? readCellNumeric_(rRow[7], dRow[7]) : null;
+      var rowTargets = {};
+      if (hasCellNumeric_(rRow[21], dRow[21])) {
+        var vReg = readCellNumeric_(rRow[21], dRow[21]);
+        if (vReg > 0) { rowTargets["REGULER"] = vReg; if (!clusterTargets["REGULER"]) clusterTargets["REGULER"] = vReg; }
+      }
+      if (hasCellNumeric_(rRow[22], dRow[22])) {
+        var vAps = readCellNumeric_(rRow[22], dRow[22]);
+        if (vAps > 0) { rowTargets["APS"] = vAps; if (!clusterTargets["APS"]) clusterTargets["APS"] = vAps; }
+      }
+      if (hasCellNumeric_(rRow[23], dRow[23])) {
+        var vNew = readCellNumeric_(rRow[23], dRow[23]);
+        if (vNew > 0) { rowTargets["NEW COMER"] = vNew; if (!clusterTargets["NEW COMER"]) clusterTargets["NEW COMER"] = vNew; }
+      }
+      if (hasCellNumeric_(rRow[24], dRow[24])) {
+        var vRupa = readCellNumeric_(rRow[24], dRow[24]);
+        if (vRupa > 0) { rowTargets["RUPA-RUPA"] = vRupa; if (!clusterTargets["RUPA-RUPA"]) clusterTargets["RUPA-RUPA"] = vRupa; }
+      }
+
+      var apiWeeklyTargets = [];
+      var hasApiWeekly = false;
+      for (var wi = 0; wi < 6; wi++) {
+        var wCol = 9 + wi;
+        var wVal = hasCellNumeric_(rRow[wCol], dRow[wCol]) ? Math.max(0, readCellNumeric_(rRow[wCol], dRow[wCol])) : 0;
+        apiWeeklyTargets.push(wVal);
+        if (wVal > 0) hasApiWeekly = true;
+      }
+
+      var resolvedClusterTarget = resolveClusterTarget_(cluster, rowTargets, clusterTargets);
+
       metricsByNik[matched.nik] = {
+        cluster: cluster,
+        clusterTarget: resolvedClusterTarget,
+        clusterSales: clusterSales,
+        apiWeeklyTargets: hasApiWeekly ? apiWeeklyTargets : null,
         furnipro: hasCellNumeric_(rRow[16], dRow[16]) ? readCellNumeric_(rRow[16], dRow[16]) : null,
         commser: hasCellNumeric_(rRow[17], dRow[17]) ? readCellNumeric_(rRow[17], dRow[17]) : null,
         furniture: hasCellNumeric_(rRow[18], dRow[18]) ? readCellNumeric_(rRow[18], dRow[18]) : null,
@@ -557,8 +632,18 @@ function readApiMasterData_(ss, akunList) {
     }
   }
 
+  var clusterKeys = ["REGULER", "APS", "NEW COMER", "RUPA-RUPA"];
+  for (var ckIdx = 0; ckIdx < clusterKeys.length; ckIdx++) {
+    var kName = clusterKeys[ckIdx];
+    if (clusterTargets[kName] > 0 && !seenClusterLabel[kName]) {
+      seenClusterLabel[kName] = true;
+      smtMainTargets.push({ label: kName, value: clusterTargets[kName] });
+    }
+  }
+
   return {
     smtMainTargets: smtMainTargets,
+    clusterTargets: clusterTargets,
     storeTargetFromApi: storeTargetFromApi,
     deptTargets: deptTargets,
     metricsByNik: metricsByNik
@@ -850,6 +935,137 @@ function readDeptSalesConsolidated_(ss, deptTargets, akunList) {
   return { synced: masterRes.synced || fallbackRes.synced, map: fallbackRes.map };
 }
 
+function parseIndoPercent_(rawVal, dispVal) {
+  var disp = String(dispVal || "").trim();
+  if (typeof rawVal === "number" && !isNaN(rawVal)) {
+    if (disp.indexOf("%") !== -1 && Math.abs(rawVal) <= 2.5) {
+      return Math.round(rawVal * 10000) / 100;
+    }
+    return Math.round(rawVal * 100) / 100;
+  }
+  if (!disp) return 0;
+  var clean = disp.replace(/%/g, "").replace(/\s+/g, "").replace(/\./g, "").replace(/,/g, ".");
+  var parsed = parseFloat(clean);
+  return isNaN(parsed) ? 0 : Math.round(parsed * 100) / 100;
+}
+
+/**
+ * Membaca target bulanan per cluster dari sel F2 di sheet REGULER, RUPA-RUPA, NEW COMER, APS
+ * sekaligus memetakan setiap SMT (kolom A=NIK, B=Nama) ke cluster masing-masing.
+ */
+function readClusterTargetSheets_(ss, akunList) {
+  var clusterNames = ["REGULER", "RUPA-RUPA", "NEW COMER", "APS"];
+  var clusterTargets = {};
+  var memberByNik = {};
+  var matcher = buildSmtMatcher_(akunList, []);
+
+  for (var s = 0; s < clusterNames.length; s++) {
+    var clName = clusterNames[s];
+    var sh = findSheetFlexible_(ss, clName);
+    if (!sh) continue;
+    var lastRow = sh.getLastRow();
+    var lastCol = sh.getLastColumn();
+    var f2Target = 0;
+    if (lastRow >= 2 && lastCol >= 6) {
+      var f2Range = sh.getRange(2, 6, 1, 1);
+      var f2Raw = f2Range.getValues()[0][0];
+      var f2Disp = f2Range.getDisplayValues()[0][0];
+      if (hasCellNumeric_(f2Raw, f2Disp)) {
+        var num = Math.round(readCellNumeric_(f2Raw, f2Disp));
+        if (num > 0) {
+          f2Target = num;
+          clusterTargets[clName] = num;
+        }
+      }
+    }
+    if (lastRow >= 2 && lastCol >= 2) {
+      var dispRows = sh.getRange(2, 1, lastRow - 1, 2).getDisplayValues();
+      for (var r = 0; r < dispRows.length; r++) {
+        var colAStr = String(dispRows[r][0] || "").trim().toUpperCase();
+        var colBStr = String(dispRows[r][1] || "").trim().toUpperCase();
+        if (!colAStr && !colBStr) continue;
+        if (colAStr === "NIK" || colBStr === "NAMA" || colBStr === "NAMA SMT" || colBStr === "TOTAL") continue;
+        var matched = matcher.matchAccount(dispRows[r][0], dispRows[r][1]);
+        if (!matched) continue;
+        memberByNik[matched.nik] = {
+          cluster: clName,
+          clusterTarget: f2Target > 0 ? f2Target : (clusterTargets[clName] || null)
+        };
+      }
+    }
+  }
+
+  return {
+    clusterTargets: clusterTargets,
+    memberByNik: memberByNik
+  };
+}
+
+/**
+ * Membaca pencapaian departemen dari sheet AKUN MGR kolom H..M (col index 8..13):
+ * H: Kode Dept, I: Nama Dept, J: Sales/Harian, K: Kontribusi %, L: MTD Aktual, M: Target Dept
+ */
+function readAkunMgrDeptAchievements_(ss) {
+  var sh = findSheetFlexible_(ss, SHEET_AKUN_MGR);
+  if (!sh) return [];
+  var lastRow = sh.getLastRow();
+  var lastCol = sh.getLastColumn();
+  if (lastRow < 2 || lastCol < 12) return [];
+
+  var colsToRead = Math.min(6, Math.max(5, lastCol - 7));
+  var dispRows = sh.getRange(1, 8, lastRow, colsToRead).getDisplayValues();
+  var rawRows = sh.getRange(1, 8, lastRow, colsToRead).getValues();
+  var list = [];
+
+  for (var r = 0; r < dispRows.length; r++) {
+    var dRow = dispRows[r];
+    var rRow = rawRows[r];
+    var deptCode = String(dRow[0] || "").trim().toUpperCase();
+    var deptName = String(dRow[1] || "").trim();
+    var codeUp = deptCode;
+    var nameUp = deptName.toUpperCase();
+
+    if (!deptCode && !deptName) continue;
+    if (
+      codeUp === "DEPT" ||
+      codeUp === "KODE" ||
+      codeUp === "KODE DEPT" ||
+      codeUp === "DEPT CODE" ||
+      codeUp === "TOTAL" ||
+      codeUp === "GRAND TOTAL" ||
+      nameUp === "TOTAL" ||
+      nameUp === "GRAND TOTAL" ||
+      nameUp === "NAMA DEPT" ||
+      nameUp === "DEPARTEMEN"
+    ) {
+      continue;
+    }
+    if (!/^[A-Z0-9]{1,8}$/.test(deptCode)) continue;
+
+    var colJ = hasCellNumeric_(rRow[2], dRow[2]) ? Math.round(readCellNumeric_(rRow[2], dRow[2])) : 0;
+    var colKDisp = String(dRow[3] || "").trim();
+    var colKPct = parseIndoPercent_(rRow[3], dRow[3]);
+    var mtdActual = hasCellNumeric_(rRow[4], dRow[4]) ? Math.round(readCellNumeric_(rRow[4], dRow[4])) : 0;
+    var target = colsToRead >= 6 && hasCellNumeric_(rRow[5], dRow[5]) ? Math.round(readCellNumeric_(rRow[5], dRow[5])) : 0;
+
+    if (colJ === 0 && mtdActual === 0 && target === 0 && !deptName) continue;
+    var mtdPct = target > 0 ? Math.round((mtdActual / target) * 1000) / 10 : colKPct;
+
+    list.push({
+      deptCode: deptCode,
+      deptName: deptName || deptCode,
+      colJ: colJ,
+      colKDisplay: colKDisp || (colKPct + "%"),
+      colKPct: colKPct,
+      mtdActual: mtdActual,
+      target: target,
+      mtdPct: mtdPct
+    });
+  }
+
+  return list;
+}
+
 function verifySmtCredentials_(rawUsername, rawPasswordNik) {
   var targetName = normalizeSmtName_(rawUsername);
   var targetKey = normalizeSmtLooseKey_(rawUsername);
@@ -1045,11 +1261,19 @@ function sanitizeAvatar_(raw) {
   };
 }
 
-function buildManagerResumeAndTop3_(accountsStats, smtMainTargets, deptTargets, weeklyTargets, storeTargetFromApi) {
+function buildManagerResumeAndTop3_(accountsStats, smtMainTargets, deptTargets, weeklyTargets, storeTargetFromApi, clusterTargetsInput, deptAchievements) {
   var targetStore = Number(storeTargetFromApi || 0);
   var stdTargetPerSmt = 0;
   var explicitFurnTarget = 0;
   var explicitAccTarget = 0;
+  var clusterTargets = {};
+  if (clusterTargetsInput && typeof clusterTargetsInput === "object") {
+    Object.keys(clusterTargetsInput).forEach(function (ck) {
+      var val = Number(clusterTargetsInput[ck] || 0);
+      var normCk = normalizeClusterName_(ck);
+      if (normCk && val > 0) clusterTargets[normCk] = val;
+    });
+  }
 
   for (var i = 0; i < smtMainTargets.length; i++) {
     var row = smtMainTargets[i];
@@ -1057,6 +1281,11 @@ function buildManagerResumeAndTop3_(accountsStats, smtMainTargets, deptTargets, 
     var val = Number(row.value || 0);
     if (lbl.indexOf("STORE") !== -1 || lbl.indexOf("TOKO") !== -1) {
       if (val > targetStore) targetStore = val;
+    } else {
+      var ckFromLbl = normalizeClusterName_(lbl.replace(/^TARGET[\s_:-]+/, ""));
+      if (ckFromLbl && val > 0) {
+        clusterTargets[ckFromLbl] = val;
+      }
     }
     if (lbl.indexOf("STD") !== -1 || lbl.indexOf("TARGET SMT") !== -1 || lbl.indexOf("STANDAR") !== -1) {
       if (val > 0) stdTargetPerSmt = val;
@@ -1080,7 +1309,9 @@ function buildManagerResumeAndTop3_(accountsStats, smtMainTargets, deptTargets, 
       targetStore = deptTotalValueSum;
     } else {
       for (var m = 0; m < smtMainTargets.length; m++) {
-        targetStore += Number(smtMainTargets[m].value || 0);
+        if (!normalizeClusterName_(String(smtMainTargets[m].label || "").replace(/^TARGET[\s_:-]+/i, ""))) {
+          targetStore += Number(smtMainTargets[m].value || 0);
+        }
       }
     }
   }
@@ -1089,8 +1320,15 @@ function buildManagerResumeAndTop3_(accountsStats, smtMainTargets, deptTargets, 
   for (var w = 0; w < weeklyTargets.length; w++) {
     weeklyTargetSum += Number(weeklyTargets[w] || 0);
   }
+  var cKeys = Object.keys(clusterTargets);
+  var avgClusterTarget = 0;
+  if (cKeys.length > 0) {
+    var cSum = 0;
+    for (var ci = 0; ci < cKeys.length; ci++) cSum += Number(clusterTargets[cKeys[ci]] || 0);
+    avgClusterTarget = Math.round(cSum / cKeys.length);
+  }
   if (stdTargetPerSmt <= 0) {
-    stdTargetPerSmt = deptPerSmtSum > 0 ? deptPerSmtSum : weeklyTargetSum;
+    stdTargetPerSmt = avgClusterTarget > 0 ? avgClusterTarget : (deptPerSmtSum > 0 ? deptPerSmtSum : weeklyTargetSum);
   }
 
   var furnTarget80 = explicitFurnTarget > 0 ? explicitFurnTarget : Math.round(stdTargetPerSmt * 0.8);
@@ -1122,7 +1360,10 @@ function buildManagerResumeAndTop3_(accountsStats, smtMainTargets, deptTargets, 
     mtdDeptTotal += dSum;
     mtdFurnAccTotal += furnAccSum;
 
-    var smtActual = Math.max(wSum, dSum);
+    var smtActual = Math.max(wSum, dSum) || Number(st.clusterSales || 0);
+    var smtCluster = normalizeClusterName_(st.cluster);
+    var smtTarget = Number(st.clusterTarget || (smtCluster && clusterTargets[smtCluster]) || stdTargetPerSmt || 0);
+
     rankedAll.push({
       nik: st.nik,
       name: st.name,
@@ -1132,18 +1373,22 @@ function buildManagerResumeAndTop3_(accountsStats, smtMainTargets, deptTargets, 
       commser: st.commser
     });
 
-    if (stdTargetPerSmt > 0 ? smtActual >= stdTargetPerSmt : smtActual > 0) {
+    if (smtTarget > 0 ? smtActual >= smtTarget : smtActual > 0) {
       stdCompliantList.push({
         nik: st.nik,
         name: st.name,
+        cluster: smtCluster,
+        target: smtTarget,
         actual: smtActual
       });
       stdCompliantActualTotal += smtActual;
     }
 
+    var perSmtFurn80 = explicitFurnTarget > 0 ? explicitFurnTarget : Math.round(smtTarget * 0.8);
+    var perSmtAcc20 = explicitAccTarget > 0 ? explicitAccTarget : Math.round(smtTarget * 0.2);
     var mixMet = false;
-    if (furnTarget80 > 0 && accTarget20 > 0) {
-      mixMet = furn >= furnTarget80 && acc >= accTarget20;
+    if (perSmtFurn80 > 0 && perSmtAcc20 > 0) {
+      mixMet = furn >= perSmtFurn80 && acc >= perSmtAcc20;
     } else if (furn > 0 && acc > 0) {
       var mixTotal = furn + acc;
       mixMet = (furn / mixTotal) >= 0.8 || (acc / mixTotal) >= 0.2;
@@ -1224,6 +1469,7 @@ function buildManagerResumeAndTop3_(accountsStats, smtMainTargets, deptTargets, 
       targetStore: targetStore,
       mtdStore: mtdStore,
       stdTargetPerSmt: stdTargetPerSmt,
+      clusterTargets: clusterTargets,
       stdCompliantCount: stdCompliantList.length,
       totalSmtCount: accountsStats.length,
       stdCompliantActualTotal: stdCompliantActualTotal,
@@ -1236,7 +1482,8 @@ function buildManagerResumeAndTop3_(accountsStats, smtMainTargets, deptTargets, 
         notAchievedCount: Math.max(0, accountsStats.length - mixAchievedCount),
         achievedActualTotal: mixAchievedActualTotal,
         items: mixItems
-      }
+      },
+      deptAchievements: Array.isArray(deptAchievements) ? deptAchievements : []
     }
   };
 }
@@ -1247,8 +1494,35 @@ function getDashboardApiPayload_() {
   var akunList = dataAkun.list;
   var weeklyByNik = dataAkun.weeklyByNik;
   var apiMaster = readApiMasterData_(ss, akunList);
+  var clusterSheetRes = readClusterTargetSheets_(ss, akunList);
+  var deptAchievements = readAkunMgrDeptAchievements_(ss);
   var weeklyTargetsRes = readTargetWeekly_(ss, akunList);
   var salesRes = readDeptSalesConsolidated_(ss, apiMaster.deptTargets, akunList);
+
+  var mergedClusterTargets = {};
+  Object.keys(apiMaster.clusterTargets || {}).forEach(function (ck) {
+    if (apiMaster.clusterTargets[ck] > 0) mergedClusterTargets[ck] = apiMaster.clusterTargets[ck];
+  });
+  Object.keys(clusterSheetRes.clusterTargets || {}).forEach(function (ck) {
+    if (clusterSheetRes.clusterTargets[ck] > 0) mergedClusterTargets[ck] = clusterSheetRes.clusterTargets[ck];
+  });
+
+  var mergedMainTargets = [];
+  var seenMainLabels = {};
+  var orderKeys = ["REGULER", "RUPA-RUPA", "NEW COMER", "APS"];
+  for (var ok = 0; ok < orderKeys.length; ok++) {
+    var kCluster = orderKeys[ok];
+    if (mergedClusterTargets[kCluster] > 0) {
+      seenMainLabels[kCluster] = true;
+      mergedMainTargets.push({ label: kCluster, value: mergedClusterTargets[kCluster] });
+    }
+  }
+  for (var mt = 0; mt < apiMaster.smtMainTargets.length; mt++) {
+    var rowMt = apiMaster.smtMainTargets[mt];
+    var ckMt = normalizeClusterName_(String(rowMt.label || "").replace(/^TARGET[\s_:-]+/i, ""));
+    if (ckMt && seenMainLabels[ckMt]) continue;
+    mergedMainTargets.push(rowMt);
+  }
 
   var propPass = PropertiesService.getScriptProperties().getProperty("MANAGER_PASSCODE");
   var mgrSheet = findSheetFlexible_(ss, SHEET_MANAGER);
@@ -1262,6 +1536,13 @@ function getDashboardApiPayload_() {
   for (var i = 0; i < akunList.length; i++) {
     var acct = akunList[i];
     var m = apiMaster.metricsByNik[acct.nik] || {};
+    var cs = clusterSheetRes.memberByNik[acct.nik] || null;
+    var effectiveCluster = (cs && cs.cluster) || m.cluster || null;
+    var effectiveClusterTarget =
+      (cs && cs.clusterTarget) ||
+      (effectiveCluster && mergedClusterTargets[effectiveCluster]) ||
+      m.clusterTarget ||
+      null;
     var weeks = weeklyByNik[acct.nik] || [];
     var totalWeeklySales = 0;
     var activeWeeksCount = 0;
@@ -1286,12 +1567,15 @@ function getDashboardApiPayload_() {
     var accessoris = m.accessoris !== undefined && m.accessoris !== null ? m.accessoris : acct.fallbackAccessoris;
     var photoUrl = m.photoUrl || acct.photoUrl || null;
     var deptSales = salesRes.map[acct.nik] || {};
-    var acctWeeklyTargets = weeklyTargetsRes.byNik[acct.nik] || weeklyTargetsRes.weeklyTargets;
+    var acctWeeklyTargets = weeklyTargetsRes.byNik[acct.nik] || m.apiWeeklyTargets || weeklyTargetsRes.weeklyTargets;
 
     var statObj = {
       nik: acct.nik,
       name: acct.name,
       aliases: acct.aliases,
+      cluster: effectiveCluster,
+      clusterTarget: effectiveClusterTarget,
+      clusterSales: m.clusterSales !== undefined ? m.clusterSales : null,
       furnipro: furnipro,
       commser: commser,
       furniture: furniture,
@@ -1311,16 +1595,20 @@ function getDashboardApiPayload_() {
       nik: acct.nik,
       name: acct.name,
       aliases: acct.aliases,
+      cluster: effectiveCluster,
+      clusterTarget: effectiveClusterTarget,
       photoUrl: photoUrl
     });
   }
 
   var resumePkg = buildManagerResumeAndTop3_(
     Object.keys(smtStatsByNik).map(function (k) { return smtStatsByNik[k]; }),
-    apiMaster.smtMainTargets,
+    mergedMainTargets,
     apiMaster.deptTargets,
     weeklyTargetsRes.weeklyTargets,
-    apiMaster.storeTargetFromApi
+    apiMaster.storeTargetFromApi,
+    mergedClusterTargets,
+    deptAchievements
   );
 
   return {
@@ -1331,7 +1619,8 @@ function getDashboardApiPayload_() {
     masterPenjualanSynced: salesRes.synced,
     managerConfigured: managerConfigured,
     accounts: accountsOut,
-    smtMainTargets: apiMaster.smtMainTargets,
+    smtMainTargets: mergedMainTargets,
+    clusterTargets: mergedClusterTargets,
     deptTargets: apiMaster.deptTargets,
     weeklyTargets: weeklyTargetsRes.weeklyTargets,
     weeklyStoreTargets: weeklyTargetsRes.weeklyStoreTargets,

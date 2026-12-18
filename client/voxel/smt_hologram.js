@@ -85,11 +85,16 @@ function drawHologramSlate(canvas, acct, deptTargets = [], targetConfig = {}) {
   ctx.stroke();
 
   // Header eyebrow
+  const clusterName = String(acct.cluster || "").trim().toUpperCase();
   ctx.fillStyle = "#5eeeff";
   ctx.font = "700 22px -apple-system, BlinkMacSystemFont, 'Inter', sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(`API_MASTER  ·  NIK ${acct.nik || "-"}`, 42, 48);
+  ctx.fillText(
+    clusterName ? `API_MASTER  ·  NIK ${acct.nik || "-"}  ·  ${clusterName}` : `API_MASTER  ·  NIK ${acct.nik || "-"}`,
+    42,
+    48,
+  );
 
   // Island tag top right
   ctx.textAlign = "right";
@@ -212,60 +217,60 @@ function drawHologramSlate(canvas, acct, deptTargets = [], targetConfig = {}) {
     footY + 62,
   );
 
-  // Target Dept & API_MASTER AA3:AB6 + 80/20 Mix status strip
+  // Target Dept & Cluster Targets + 80/20 Mix status strip
   const smtMainTargets = Array.isArray(targetConfig?.smtMainTargets) ? targetConfig.smtMainTargets : [];
+  const clusterTargets =
+    targetConfig?.clusterTargets && typeof targetConfig.clusterTargets === "object"
+      ? targetConfig.clusterTargets
+      : {};
   const deptTargetsArr = Array.isArray(deptTargets) ? deptTargets : [];
   const totalTargetPerSmt = deptTargetsArr.reduce((sum, d) => sum + (d?.targetPerSmt || 0), 0);
   const deptSalesMap = acct.deptSales && typeof acct.deptSales === "object" ? acct.deptSales : {};
   const deptSalesEntries = Object.values(deptSalesMap);
   const totalDeptAchieved = deptSalesEntries.reduce((sum, v) => sum + (Number(v) || 0), 0);
-  const totalPct =
-    totalTargetPerSmt > 0 ? Math.round((totalDeptAchieved / totalTargetPerSmt) * 100) : 0;
+  const smtActualTotal = Math.max(Number(acct.totalWeeklySales || 0), totalDeptAchieved) || Number(acct.clusterSales || 0);
+  const resolvedClusterTarget =
+    Number(acct.clusterTarget || 0) ||
+    (clusterName && Number(clusterTargets[clusterName] || 0)) ||
+    0;
+  const clusterPct =
+    resolvedClusterTarget > 0 ? Math.round((smtActualTotal / resolvedClusterTarget) * 100) : 0;
 
   let line1Text = "";
-  if (deptTargetsArr.length > 0) {
-    const topCodes = deptTargetsArr
-      .filter((d) => (d?.targetPerSmt || 0) > 0)
-      .slice(0, 3)
-      .map((d) => {
-        const ach = deptSalesMap[d.code];
-        if (ach !== undefined && d.targetPerSmt > 0) {
-          const dPct = Math.round((Number(ach) / d.targetPerSmt) * 100);
-          return `${d.code}:${dPct}%`;
-        }
-        return `${d.code}:${formatCompactRp(d.targetPerSmt)}`;
-      })
-      .join(" · ");
-    const summaryPrefix =
+  if (resolvedClusterTarget > 0) {
+    line1Text = `TARGET ${clusterName || "CLUSTER"}: ${formatRp(resolvedClusterTarget)} · CAPAIAN ${formatCompactRp(smtActualTotal)} (${clusterPct}%)`;
+  } else if (deptTargetsArr.length > 0) {
+    const totalPct = totalTargetPerSmt > 0 ? Math.round((totalDeptAchieved / totalTargetPerSmt) * 100) : 0;
+    line1Text =
       deptSalesEntries.length > 0
         ? `CAPAIAN DEPT ${formatCompactRp(totalDeptAchieved)}/${formatCompactRp(totalTargetPerSmt)} (${totalPct}%)`
         : `TARGET ${deptTargetsArr.length} DEPT (${formatCompactRp(totalTargetPerSmt)}/SMT)`;
-    line1Text = `${summaryPrefix}${topCodes ? ` · ${topCodes}` : ""}`;
   } else if (smtMainTargets.length > 0) {
     line1Text = smtMainTargets
-      .slice(0, 3)
+      .slice(0, 4)
       .map((t) => `${t.label}: ${formatCompactRp(t.value)}`)
       .join(" · ");
   }
 
   if (line1Text) {
     ctx.textAlign = "left";
-    ctx.fillStyle = "#76e9ff";
+    ctx.fillStyle = resolvedClusterTarget > 0 && clusterPct >= 100 ? "#7effcf" : "#76e9ff";
     ctx.font = "700 17px -apple-system, BlinkMacSystemFont, 'Inter', sans-serif";
     ctx.fillText(line1Text, 42, 484);
   }
 
-  // Line 2: 80% Furniture / 20% Accessoris + AA3:AB6 indicator
+  // Line 2: 80% Furniture / 20% Accessoris + Cluster Target Breakdown
   const furnVal = Number(acct.furniture || 0);
   const accVal = Number(acct.accessoris || 0);
   const posSum = Math.max(0, furnVal) + Math.max(0, accVal);
   const furnShare = posSum > 0 ? Math.round((Math.max(0, furnVal) / posSum) * 100) : 0;
   const accShare = posSum > 0 ? Math.round((Math.max(0, accVal) / posSum) * 100) : 0;
-  const mainFurn = smtMainTargets.find((t) => /FURN/i.test(t.label) && !/PRO/i.test(t.label));
-  const mainAcc = smtMainTargets.find((t) => /ACC/i.test(t.label));
+  const refMonthlyTarget = resolvedClusterTarget > 0 ? resolvedClusterTarget : totalTargetPerSmt;
+  const furnTarget80 = refMonthlyTarget > 0 ? Math.round(refMonthlyTarget * 0.8) : 0;
+  const accTarget20 = refMonthlyTarget > 0 ? Math.round(refMonthlyTarget * 0.2) : 0;
   const mixMet =
-    mainFurn?.value > 0 && mainAcc?.value > 0
-      ? furnVal >= mainFurn.value && accVal >= mainAcc.value
+    furnTarget80 > 0 && accTarget20 > 0
+      ? furnVal >= furnTarget80 && accVal >= accTarget20
       : furnVal > 0 && accVal > 0 && (furnVal / (furnVal + accVal) >= 0.8 || accVal / (furnVal + accVal) >= 0.2);
 
   ctx.textAlign = "left";
@@ -279,11 +284,11 @@ function drawHologramSlate(canvas, acct, deptTargets = [], targetConfig = {}) {
   if (smtMainTargets.length > 0) {
     ctx.textAlign = "right";
     ctx.fillStyle = "#9cefff";
-    ctx.fillText(
-      `TGT AA3-6: ${smtMainTargets.slice(0, 2).map((t) => `${t.label} ${formatCompactRp(t.value)}`).join(" | ")}`,
-      W - 42,
-      518,
-    );
+    const clusterChips = smtMainTargets
+      .slice(0, 4)
+      .map((t) => `${t.label.replace(/^TARGET[\s_:-]+/i, "").slice(0, 7)} ${formatCompactRp(t.value)}`)
+      .join(" | ");
+    ctx.fillText(clusterChips, W - 42, 518);
   }
 }
 

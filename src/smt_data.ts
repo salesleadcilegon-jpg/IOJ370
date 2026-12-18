@@ -4,6 +4,7 @@ import url from "node:url";
 import { sanitizePlainText } from "./security.js";
 import type {
   ManagerAnnouncement,
+  ManagerDeptAchievementItem,
   ManagerMix8020Item,
   ManagerResumeSummary,
   ManagerWeeklyRanking,
@@ -20,6 +21,72 @@ export const DEFAULT_SPREADSHEET_ID = "1IYmMuAvt0JItSuyYkU1gHkAqxPUvssrznUNp06JB
 export const SMT_FURNIPRO_TARGET = 40;
 export const SMT_COMMSER_TARGET = 1_000_000;
 
+export const DEFAULT_CLUSTER_TARGETS: Record<string, number> = {
+  REGULER: 255_000_000,
+  APS: 235_000_000,
+  "NEW COMER": 220_000_000,
+  "RUPA-RUPA": 220_000_000,
+};
+
+export function normalizeSmtCluster(raw: unknown): string | null {
+  const s = String(raw ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[_]+/g, " ")
+    .replace(/\s+/g, " ");
+  if (!s) return null;
+  if (s.includes("REGULER") || s === "REG") return "REGULER";
+  if (s === "APS" || s.includes(" APS") || s.includes("APS ")) return "APS";
+  if (s.includes("NEW COMER") || s.includes("NEWCOMER")) return "NEW COMER";
+  if (s.includes("RUPA")) return "RUPA-RUPA";
+  return s.slice(0, 24);
+}
+
+export function extractClusterTargetsFromMainTargets(
+  smtMainTargets: readonly SmtMainTarget[] = [],
+  existing?: Record<string, number> | null,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (existing && typeof existing === "object") {
+    for (const [k, v] of Object.entries(existing)) {
+      const ck = normalizeSmtCluster(k);
+      const num = Number(v);
+      if (ck && Number.isFinite(num) && num > 0) {
+        out[ck] = Math.round(num);
+      }
+    }
+  }
+  for (const row of smtMainTargets) {
+    const lbl = String(row?.label || "").toUpperCase();
+    const val = Number(row?.value || 0);
+    if (!Number.isFinite(val) || val <= 0) continue;
+    if (lbl.includes("STORE") || lbl.includes("TOKO") || lbl.includes("PERIOD") || lbl.includes("BULAN")) continue;
+    const ck = normalizeSmtCluster(lbl.replace(/^TARGET[\s_:-]+/i, ""));
+    if (ck && (ck === "REGULER" || ck === "APS" || ck === "NEW COMER" || ck === "RUPA-RUPA")) {
+      out[ck] = Math.round(val);
+    }
+  }
+  return out;
+}
+
+export function resolveSmtClusterTarget(
+  cluster: string | null | undefined,
+  explicitTarget: number | null | undefined,
+  clusterTargets?: Record<string, number> | null,
+): number | null {
+  if (typeof explicitTarget === "number" && Number.isFinite(explicitTarget) && explicitTarget > 0) {
+    return Math.round(explicitTarget);
+  }
+  const norm = normalizeSmtCluster(cluster);
+  if (norm && clusterTargets && typeof clusterTargets[norm] === "number" && clusterTargets[norm] > 0) {
+    return Math.round(clusterTargets[norm]);
+  }
+  if (norm && DEFAULT_CLUSTER_TARGETS[norm]) {
+    return DEFAULT_CLUSTER_TARGETS[norm];
+  }
+  return null;
+}
+
 export interface SmtAuthAccountEntry {
   nik: string;
   name: string;
@@ -30,6 +97,9 @@ export interface SmtRemoteMetricEntry {
   nik: string;
   name: string;
   aliases?: string[];
+  cluster?: string | null;
+  clusterTarget?: number | null;
+  clusterSales?: number | null;
   furnipro: number | null;
   commser: number | null;
   furniture: number | null;
@@ -53,6 +123,9 @@ export interface SmtDashboardData {
   masterPenjualanSynced?: boolean;
   deptTargets: SmtDeptTarget[];
   smtMainTargets: SmtMainTarget[];
+  clusterTargets?: Record<string, number>;
+  deptAchievements?: ManagerDeptAchievementItem[];
+  storeTarget?: number;
   weeklyTargets: number[];
   weeklyStoreTargets?: number[];
   furniproTarget: number;
@@ -319,18 +392,80 @@ async function fetchGvizSheetRows(
   }
 }
 
+function parseIndoPercent(raw: string | undefined): { display: string; pct: number } {
+  const s = String(raw ?? "").trim();
+  if (!s) return { display: "0,00%", pct: 0 };
+  const cleaned = s.replace(/%/g, "").replace(/\s+/g, "").replace(",", ".");
+  const n = Number(cleaned);
+  const pct = Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+  const display = s.includes("%") ? s : `${pct.toFixed(2).replace(".", ",")}%`;
+  return { display, pct };
+}
+
+function parseAkunMgrDeptAchievements(rows: string[][] | null): ManagerDeptAchievementItem[] {
+  if (!rows || rows.length < 2) return [];
+  const items: ManagerDeptAchievementItem[] = [];
+  for (let r = 1; r < rows.length; r++) {
+    const cols = rows[r];
+    const deptCode = sanitizePlainText(cols[7], 16, true).toUpperCase();
+    const deptName = sanitizePlainText(cols[8], 80, true);
+    if (!deptCode || deptCode === "DEPT CODE" || deptCode === "TOTAL") continue;
+    const colJ = parseIndoInteger(cols[9]) ?? 0;
+    const colK = parseIndoPercent(cols[10]);
+    const mtdActual = parseIndoInteger(cols[11]) ?? 0;
+    const target = parseIndoInteger(cols[12]) ?? 0;
+    const mtdPct = target > 0 ? Math.round((mtdActual / target) * 1000) / 10 : 0;
+    items.push({
+      deptCode,
+      deptName: deptName || deptCode,
+      colJ,
+      colKDisplay: colK.display,
+      colKPct: colK.pct,
+      mtdActual,
+      target,
+      mtdPct,
+    });
+  }
+  return items;
+}
+
 export async function fetchLiveSpreadsheetGviz(
   spreadsheetId = DEFAULT_SPREADSHEET_ID,
   seedAccounts: readonly SmtAccountProfile[] = [],
 ): Promise<Partial<SmtDashboardData> | null> {
-  const [masterPenjualanRows, dataAkunRows, apiMasterRows, targetWeeklyRows] = await Promise.all([
+  const [
+    masterPenjualanRows,
+    dataAkunRows,
+    apiMasterRows,
+    targetWeeklyRows,
+    regulerRows,
+    rupaRupaRows,
+    newComerRows,
+    apsRows,
+    akunMgrRows,
+  ] = await Promise.all([
     fetchGvizSheetRows(spreadsheetId, "MASTER PENJUALAN SMT"),
     fetchGvizSheetRows(spreadsheetId, "DATA AKUN"),
     fetchGvizSheetRows(spreadsheetId, "API_MASTER"),
     fetchGvizSheetRows(spreadsheetId, "TARGET WEEKLY"),
+    fetchGvizSheetRows(spreadsheetId, "REGULER"),
+    fetchGvizSheetRows(spreadsheetId, "RUPA-RUPA"),
+    fetchGvizSheetRows(spreadsheetId, "NEW COMER"),
+    fetchGvizSheetRows(spreadsheetId, "APS"),
+    fetchGvizSheetRows(spreadsheetId, "AKUN MGR"),
   ]);
 
-  if (!masterPenjualanRows && !dataAkunRows && !apiMasterRows && !targetWeeklyRows) {
+  if (
+    !masterPenjualanRows &&
+    !dataAkunRows &&
+    !apiMasterRows &&
+    !targetWeeklyRows &&
+    !regulerRows &&
+    !rupaRupaRows &&
+    !newComerRows &&
+    !apsRows &&
+    !akunMgrRows
+  ) {
     return null;
   }
 
@@ -344,6 +479,9 @@ export async function fetchLiveSpreadsheetGviz(
         nik,
         name: name || nik,
         aliases: name ? [name] : [],
+        cluster: null,
+        clusterTarget: null,
+        clusterSales: null,
         furnipro: null,
         commser: null,
         furniture: null,
@@ -383,6 +521,9 @@ export async function fetchLiveSpreadsheetGviz(
         }
       }
     }
+    if (seed.cluster) st.cluster = normalizeSmtCluster(seed.cluster);
+    if (typeof seed.clusterTarget === "number" && seed.clusterTarget > 0) st.clusterTarget = seed.clusterTarget;
+    if (typeof seed.clusterSales === "number") st.clusterSales = seed.clusterSales;
     if (seed.photoUrl && !st.photoUrl) st.photoUrl = seed.photoUrl;
     st.furnipro = seed.furnipro;
     st.commser = seed.commser;
@@ -477,35 +618,108 @@ export async function fetchLiveSpreadsheetGviz(
     }
   }
 
-  // 2. Parse API_MASTER (A=NIK, B=NAME, Q..U=metrics/photo, AA3:AB8=targets, AA10:AC36=deptTargets)
+  // 2. Parse API_MASTER (A=NIK, B=NAME, C=CLUSTER, H=TOTAL SALES, J..O=TARGET W1..W6, Q..U=metrics/photo, V..Y=cluster targets, AA..AC=parameters/deptTargets)
   const smtMainTargets: SmtMainTarget[] = [];
+  const clusterTargets: Record<string, number> = {};
   const apiDeptTargets: SmtDeptTarget[] = [];
+  let storeTargetFromApi = 0;
+  const rowClusterTargetsByNik = new Map<string, Record<string, number>>();
+
   if (apiMasterRows && apiMasterRows.length > 1) {
     for (let r = 1; r < apiMasterRows.length; r++) {
       const cols = apiMasterRows[r];
       const nik = normalizeNik(cols[0]);
       const name = sanitizePlainText(cols[1], 80, true);
-      if (nik && name) {
-        if (!remoteAccountsMap.has(nik)) remoteAccountsMap.set(nik, { nik, name });
-        const st = ensureStat(nik, name);
-        const f = parseIndoInteger(cols[16]);
-        const c = parseIndoInteger(cols[17]);
-        const fu = parseIndoInteger(cols[18]);
-        const ac = parseIndoInteger(cols[19]);
-        const ph = sanitizePhotoUrl(cols[20]);
-        if (f !== null) st.furnipro = f;
-        if (c !== null) st.commser = c;
-        if (fu !== null) st.furniture = fu;
-        if (ac !== null) st.accessoris = ac;
-        if (ph) st.photoUrl = ph;
+      const isSummaryFooter = !nik && /\bemployees?\b/i.test(name);
+
+      if (!isSummaryFooter && (nik || name)) {
+        // Match carefully: avoid clobbering an account on duplicate-NIK typos (e.g. Alfito vs Diki 193931)
+        const byNik = nik ? statByNik.get(nik) : undefined;
+        let st: SmtRemoteMetricEntry | undefined;
+        if (byNik && (!name || smtNamesMatch(name, byNik.name, byNik.aliases))) {
+          st = byNik;
+        } else if (name) {
+          for (const cand of statByNik.values()) {
+            if (smtNamesMatch(name, cand.name, cand.aliases)) {
+              st = cand;
+              break;
+            }
+          }
+        }
+        if (!st && byNik) {
+          st = byNik;
+        }
+        if (!st && nik && name) {
+          if (!remoteAccountsMap.has(nik)) remoteAccountsMap.set(nik, { nik, name });
+          st = ensureStat(nik, name);
+        }
+
+        if (st) {
+          const cluster = normalizeSmtCluster(cols[2]);
+          if (cluster) st.cluster = cluster;
+          const totalClusterSales = parseIndoInteger(cols[7]);
+          if (totalClusterSales !== null) st.clusterSales = totalClusterSales;
+
+          const rowCt: Record<string, number> = {};
+          const tReg = parseIndoInteger(cols[21]);
+          const tAps = parseIndoInteger(cols[22]);
+          const tNew = parseIndoInteger(cols[23]);
+          const tRupa = parseIndoInteger(cols[24]);
+          if (tReg && tReg > 0) rowCt["REGULER"] = tReg;
+          if (tAps && tAps > 0) rowCt["APS"] = tAps;
+          if (tNew && tNew > 0) rowCt["NEW COMER"] = tNew;
+          if (tRupa && tRupa > 0) rowCt["RUPA-RUPA"] = tRupa;
+          if (Object.keys(rowCt).length > 0) {
+            rowClusterTargetsByNik.set(st.nik, rowCt);
+            for (const [ck, cv] of Object.entries(rowCt)) {
+              if (!clusterTargets[ck]) clusterTargets[ck] = cv;
+            }
+          }
+
+          // Fallback weekly targets from API_MASTER cols J..O (9..14)
+          const apiWeekly: number[] = [];
+          let apiWeeklyHasPositive = false;
+          for (let wi = 0; wi < 6; wi++) {
+            const wt = Math.max(0, parseIndoInteger(cols[9 + wi]) ?? 0);
+            apiWeekly.push(wt);
+            if (wt > 0) apiWeeklyHasPositive = true;
+          }
+          if (apiWeeklyHasPositive && (!st.weeklyTargets || !st.weeklyTargets.some((v) => v > 0))) {
+            st.weeklyTargets = apiWeekly;
+          }
+
+          const f = parseIndoInteger(cols[16]);
+          const c = parseIndoInteger(cols[17]);
+          const fu = parseIndoInteger(cols[18]);
+          const ac = parseIndoInteger(cols[19]);
+          const ph = sanitizePhotoUrl(cols[20]);
+          if (f !== null) st.furnipro = f;
+          if (c !== null) st.commser = c;
+          if (fu !== null) st.furniture = fu;
+          if (ac !== null) st.accessoris = ac;
+          if (ph) st.photoUrl = ph;
+        }
       }
 
-      // Rows 3..7 (0-indexed r=2..6): AA & AB
-      if (r >= 2 && r <= 7) {
+      // Parameter block AA1:AC10 (0-indexed r=1..10): TARGET_REGULER, TARGET_APS, TARGET_NEW_COMER, TARGET_RUPA_RUPA, TARGET_STORE
+      if (r >= 1 && r <= 10) {
         const paramName = sanitizePlainText(cols[26], 48, true);
+        const paramUpper = paramName.toUpperCase();
         const paramVal = parseIndoInteger(cols[27]);
-        if (paramName && paramVal !== null && paramVal > 0 && /^TARGET/i.test(paramName)) {
-          smtMainTargets.push({ label: paramName, value: paramVal });
+        if (paramUpper && paramVal !== null && paramVal > 0) {
+          if (paramUpper.includes("PERIOD") || paramUpper.includes("BULAN") || paramUpper.includes("LOGO")) {
+            // Non-monetary metadata row (e.g. TARGET_PERIOD = "November 2026")
+          } else if (paramUpper.includes("STORE") || paramUpper.includes("TOKO")) {
+            if (paramVal > storeTargetFromApi) storeTargetFromApi = paramVal;
+          } else if (/^TARGET/i.test(paramUpper)) {
+            const ck = normalizeSmtCluster(paramUpper.replace(/^TARGET[\s_:-]+/i, ""));
+            if (ck && (ck === "REGULER" || ck === "APS" || ck === "NEW COMER" || ck === "RUPA-RUPA")) {
+              clusterTargets[ck] = paramVal;
+              if (!smtMainTargets.some((m) => normalizeSmtCluster(m.label.replace(/^TARGET[\s_:-]+/i, "")) === ck)) {
+                smtMainTargets.push({ label: ck, value: paramVal });
+              }
+            }
+          }
         }
       }
 
@@ -514,7 +728,7 @@ export async function fetchLiveSpreadsheetGviz(
         const rawCode = String(cols[26] ?? "").trim().toUpperCase().slice(0, 16);
         const valB = parseIndoInteger(cols[27]) ?? 0;
         const valC = parseIndoInteger(cols[28]) ?? 0;
-        if (rawCode && !rawCode.includes("KODE") && (valB > 0 || valC > 0)) {
+        if (rawCode && !rawCode.includes("KODE") && !rawCode.includes("PARAM") && (valB > 0 || valC > 0)) {
           apiDeptTargets.push({
             label: rawCode,
             code: rawCode,
@@ -522,6 +736,25 @@ export async function fetchLiveSpreadsheetGviz(
             targetPerSmt: valC,
           });
         }
+      }
+    }
+
+    // Populate smtMainTargets from clusterTargets if AA parameters didn't explicitly push them
+    for (const key of ["REGULER", "APS", "NEW COMER", "RUPA-RUPA"] as const) {
+      if (clusterTargets[key] && !smtMainTargets.some((m) => normalizeSmtCluster(m.label) === key)) {
+        smtMainTargets.push({ label: key, value: clusterTargets[key] });
+      }
+    }
+
+    // Assign resolved clusterTarget on each SMT stat entry
+    for (const st of statByNik.values()) {
+      const rowCt = rowClusterTargetsByNik.get(st.nik);
+      const resolved = resolveSmtClusterTarget(st.cluster, st.clusterTarget, {
+        ...clusterTargets,
+        ...(rowCt ?? {}),
+      });
+      if (resolved !== null) {
+        st.clusterTarget = resolved;
       }
     }
   }
@@ -632,6 +865,71 @@ export async function fetchLiveSpreadsheetGviz(
     st.bestWeekSales = bestLabel ? bestVal : 0;
   }
 
+  // 5. Authoritative Cluster Monthly Targets from sheet F2 (REGULER, RUPA-RUPA, NEW COMER, APS)
+  const clusterSheetSpecs: Array<{ cluster: "REGULER" | "RUPA-RUPA" | "NEW COMER" | "APS"; rows: string[][] | null }> = [
+    { cluster: "REGULER", rows: regulerRows },
+    { cluster: "RUPA-RUPA", rows: rupaRupaRows },
+    { cluster: "NEW COMER", rows: newComerRows },
+    { cluster: "APS", rows: apsRows },
+  ];
+  for (const spec of clusterSheetSpecs) {
+    if (!spec.rows || spec.rows.length < 2) continue;
+    const f2Target = parseIndoInteger(spec.rows[1]?.[5]);
+    if (f2Target !== null && f2Target > 0) {
+      clusterTargets[spec.cluster] = f2Target;
+      const existingMain = smtMainTargets.find((m) => normalizeSmtCluster(m.label) === spec.cluster);
+      if (existingMain) {
+        existingMain.value = f2Target;
+      } else {
+        smtMainTargets.push({ label: spec.cluster, value: f2Target });
+      }
+    }
+    const effectiveClusterTarget =
+      f2Target !== null && f2Target > 0
+        ? f2Target
+        : resolveSmtClusterTarget(spec.cluster, null, clusterTargets);
+
+    for (let r = 1; r < spec.rows.length; r++) {
+      const cols = spec.rows[r];
+      const rowNik = normalizeNik(cols[0]);
+      const rowName = sanitizePlainText(cols[1], 80, true);
+      const upperName = rowName.toUpperCase();
+      if (!rowNik && (!rowName || upperName === "NAME" || upperName === "TOTAL" || upperName.endsWith(" TOTAL"))) {
+        continue;
+      }
+
+      const byNik = rowNik ? statByNik.get(rowNik) : undefined;
+      let matched: SmtRemoteMetricEntry | undefined;
+      if (byNik && (!rowName || smtNamesMatch(rowName, byNik.name, byNik.aliases))) {
+        matched = byNik;
+      } else if (rowName) {
+        for (const cand of statByNik.values()) {
+          if (smtNamesMatch(rowName, cand.name, cand.aliases)) {
+            matched = cand;
+            break;
+          }
+        }
+      }
+      if (!matched && byNik) matched = byNik;
+      if (matched) {
+        matched.cluster = spec.cluster;
+        if (effectiveClusterTarget !== null && effectiveClusterTarget > 0) {
+          matched.clusterTarget = effectiveClusterTarget;
+        }
+      }
+    }
+  }
+
+  // Re-ensure every SMT with a cluster picks up F2 target
+  for (const st of statByNik.values()) {
+    if (st.cluster && clusterTargets[st.cluster] > 0) {
+      st.clusterTarget = clusterTargets[st.cluster];
+    }
+  }
+
+  // 6. Parse AKUN MGR columns H..M (indices 7..12) for Department Achievements
+  const deptAchievements = parseAkunMgrDeptAchievements(akunMgrRows);
+
   const finalDeptTargets = apiDeptTargets.length > 0 ? apiDeptTargets : dataAkunDeptTargets;
   const smtStatsObj: Record<string, SmtRemoteMetricEntry> = {};
   for (const [nik, st] of statByNik.entries()) {
@@ -648,6 +946,9 @@ export async function fetchLiveSpreadsheetGviz(
     ...(Object.keys(smtStatsObj).length > 0 ? { smtStatsByNik: smtStatsObj } : {}),
     ...(finalDeptTargets.length > 0 ? { deptTargets: finalDeptTargets } : {}),
     ...(smtMainTargets.length > 0 ? { smtMainTargets } : {}),
+    ...(Object.keys(clusterTargets).length > 0 ? { clusterTargets } : {}),
+    ...(deptAchievements.length > 0 ? { deptAchievements } : {}),
+    ...(storeTargetFromApi > 0 ? { storeTarget: storeTargetFromApi } : {}),
     ...(weeklyTargets.some((n) => n > 0) ? { weeklyTargets } : {}),
     ...(weeklyStoreTargets.some((n) => n > 0) ? { weeklyStoreTargets } : {}),
   };
@@ -806,6 +1107,13 @@ export async function fetchLiveSmtFromAppsScript(
         }
       }
 
+      const clusterTargets = extractClusterTargetsFromMainTargets(
+        smtMainTargets,
+        data.clusterTargets && typeof data.clusterTargets === "object" && !Array.isArray(data.clusterTargets)
+          ? (data.clusterTargets as Record<string, number>)
+          : null,
+      );
+
       const smtStatsByNik: Record<string, SmtRemoteMetricEntry> = {};
       if (data.smtStatsByNik && typeof data.smtStatsByNik === "object" && !Array.isArray(data.smtStatsByNik)) {
         for (const [rawNik, rawStat] of Object.entries(data.smtStatsByNik as Record<string, unknown>)) {
@@ -850,11 +1158,17 @@ export async function fetchLiveSmtFromAppsScript(
           const aliases = Array.isArray(rec.aliases)
             ? rec.aliases.map((a) => sanitizePlainText(a, 80, true)).filter(Boolean)
             : [];
+          const cluster = normalizeSmtCluster(rec.cluster);
+          const explicitCt = toOptInt(rec.clusterTarget);
+          const resolvedCt = resolveSmtClusterTarget(cluster, explicitCt, clusterTargets);
 
           smtStatsByNik[cleanNik] = {
             nik: cleanNik,
             name: sanitizePlainText(rec.name, 80, true) || cleanNik,
             aliases,
+            cluster,
+            clusterTarget: resolvedCt,
+            clusterSales: toOptInt(rec.clusterSales),
             furnipro: toOptInt(rec.furnipro),
             commser: toOptInt(rec.commser),
             furniture: toOptInt(rec.furniture),
@@ -918,6 +1232,8 @@ export async function fetchLiveSmtFromAppsScript(
           .map((it) => ({
             nik: normalizeNik(String(it.nik || "")),
             name: sanitizePlainText(it.name, 80, true) || "-",
+            cluster: normalizeSmtCluster(it.cluster),
+            target: Number.isFinite(Number(it.target)) ? Math.round(Number(it.target)) : undefined,
             actual: Math.round(Number(it.actual) || 0),
           }));
 
@@ -942,15 +1258,44 @@ export async function fetchLiveSmtFromAppsScript(
               : [],
           }));
 
+        const mrClusterTargets = extractClusterTargetsFromMainTargets(
+          smtMainTargets,
+          mr.clusterTargets && typeof mr.clusterTargets === "object" && !Array.isArray(mr.clusterTargets)
+            ? (mr.clusterTargets as Record<string, number>)
+            : clusterTargets,
+        );
+
+        const rawDeptAch = Array.isArray(mr.deptAchievements) ? mr.deptAchievements : [];
+        const deptAchievements: ManagerDeptAchievementItem[] = rawDeptAch
+          .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === "object"))
+          .map((it) => {
+            const deptCode = sanitizePlainText(it.deptCode, 16, true).toUpperCase();
+            const deptName = sanitizePlainText(it.deptName, 80, true) || deptCode;
+            const colJ = Math.round(Number(it.colJ) || 0);
+            const colKPct = Math.round((Number(it.colKPct) || 0) * 100) / 100;
+            const colKDisplay = sanitizePlainText(it.colKDisplay, 20, true) || `${colKPct.toFixed(2).replace(".", ",")}%`;
+            const mtdActual = Math.round(Number(it.mtdActual) || 0);
+            const target = Math.round(Number(it.target) || 0);
+            const mtdPct = Number.isFinite(Number(it.mtdPct))
+              ? Math.round(Number(it.mtdPct) * 10) / 10
+              : target > 0
+                ? Math.round((mtdActual / target) * 1000) / 10
+                : 0;
+            return { deptCode, deptName, colJ, colKDisplay, colKPct, mtdActual, target, mtdPct };
+          })
+          .filter((it) => Boolean(it.deptCode));
+
         managerResume = {
           targetStore: Math.round(Number(mr.targetStore) || 0),
           mtdStore: Math.round(Number(mr.mtdStore) || 0),
           stdTargetPerSmt: Math.round(Number(mr.stdTargetPerSmt) || 0),
+          ...(Object.keys(mrClusterTargets).length > 0 ? { clusterTargets: mrClusterTargets } : {}),
           stdCompliantCount: Math.round(Number(mr.stdCompliantCount) || 0),
           totalSmtCount: Math.round(Number(mr.totalSmtCount) || 0),
           stdCompliantActualTotal: Math.round(Number(mr.stdCompliantActualTotal) || 0),
           stdCompliantList,
           weeklyRankings,
+          ...(deptAchievements.length > 0 ? { deptAchievements } : {}),
           mix8020: {
             furnitureTarget80: Math.round(Number(rawMix.furnitureTarget80) || 0),
             accessorisTarget20: Math.round(Number(rawMix.accessorisTarget20) || 0),
@@ -983,6 +1328,7 @@ export async function fetchLiveSmtFromAppsScript(
         ...(remoteAccounts.length > 0 ? { remoteAccounts } : {}),
         ...(Object.keys(smtStatsByNik).length > 0 ? { smtStatsByNik } : {}),
         ...(smtMainTargets.length > 0 ? { smtMainTargets } : {}),
+        ...(Object.keys(clusterTargets).length > 0 ? { clusterTargets } : {}),
         ...(weeklyTargets.length > 0 ? { weeklyTargets } : {}),
         ...(weeklyStoreTargets.length > 0 ? { weeklyStoreTargets } : {}),
         ...(topPerformers.length > 0 ? { topPerformers } : {}),
@@ -1016,9 +1362,71 @@ export async function fetchLiveSmtFromAppsScript(
   const gasHasWeeklyTargets = Boolean(
     gasResult.weeklyTargets && gasResult.weeklyTargets.some((n) => n > 0),
   );
+  const gasHasClusters = Boolean(
+    gasResult.smtStatsByNik &&
+      Object.values(gasResult.smtStatsByNik).some((st) => Boolean(st.cluster && st.clusterTarget)),
+  );
 
-  if (gviz && (!gasHasDeptSales || !gasHasSmtStats || !gasHasDeptTargets || !gasHasWeeklyTargets)) {
-    const useGasSummary = gasHasDeptSales && gasHasSmtStats && gasHasWeeklyTargets;
+  const gasHasDeptAchievements = Boolean(
+    gasResult.managerResume?.deptAchievements && gasResult.managerResume.deptAchievements.length > 0,
+  );
+
+  if (
+    gviz &&
+    (!gasHasDeptSales ||
+      !gasHasSmtStats ||
+      !gasHasDeptTargets ||
+      !gasHasWeeklyTargets ||
+      !gasHasClusters ||
+      !gasHasDeptAchievements)
+  ) {
+    const mergedClusterTargets = extractClusterTargetsFromMainTargets(
+      gviz.smtMainTargets && gviz.smtMainTargets.length > 0
+        ? gviz.smtMainTargets
+        : gasResult.smtMainTargets || [],
+      { ...(gasResult.clusterTargets ?? {}), ...(gviz.clusterTargets ?? {}) },
+    );
+    const mergedMainTargets =
+      gviz.smtMainTargets && gviz.smtMainTargets.length > 0
+        ? gviz.smtMainTargets
+        : gasResult.smtMainTargets || [];
+    const baseStats = gasHasSmtStats ? gasResult.smtStatsByNik! : (gviz.smtStatsByNik ?? {});
+    const enrichedStats: Record<string, SmtRemoteMetricEntry> = {};
+    for (const [nikKey, entry] of Object.entries(baseStats)) {
+      const gz = gviz.smtStatsByNik?.[nikKey];
+      const cluster = normalizeSmtCluster(gz?.cluster ?? entry.cluster);
+      const clusterTarget = resolveSmtClusterTarget(
+        cluster,
+        gz?.clusterTarget ?? entry.clusterTarget,
+        mergedClusterTargets,
+      );
+      enrichedStats[nikKey] = {
+        ...entry,
+        cluster,
+        clusterTarget,
+        clusterSales: entry.clusterSales ?? gz?.clusterSales ?? null,
+        // Also ensure Alfito/duplicate-NIK metrics from API_MASTER stay accurate if GAS hit old mapping
+        ...(gz && !entry.cluster && gz.furnipro !== null ? {
+          furnipro: gz.furnipro,
+          commser: gz.commser,
+          furniture: gz.furniture,
+          accessoris: gz.accessoris,
+        } : {}),
+      };
+    }
+
+    const useGasSummary = gasHasDeptSales && gasHasSmtStats && gasHasWeeklyTargets && gasHasClusters;
+    const mergedManagerResume =
+      useGasSummary && gasResult.managerResume
+        ? {
+            ...gasResult.managerResume,
+            clusterTargets: mergedClusterTargets,
+            ...(gviz.deptAchievements && gviz.deptAchievements.length > 0 && !gasHasDeptAchievements
+              ? { deptAchievements: gviz.deptAchievements }
+              : {}),
+          }
+        : undefined;
+
     return {
       ...gviz,
       ...gasResult,
@@ -1026,12 +1434,13 @@ export async function fetchLiveSmtFromAppsScript(
         ? gasResult.masterPenjualanSynced
         : Boolean(gviz.masterPenjualanSynced),
       deptSalesByNik: gasHasDeptSales ? gasResult.deptSalesByNik : gviz.deptSalesByNik,
-      smtStatsByNik: gasHasSmtStats ? gasResult.smtStatsByNik : gviz.smtStatsByNik,
+      smtStatsByNik: enrichedStats,
       deptTargets: gasHasDeptTargets ? gasResult.deptTargets : gviz.deptTargets,
-      smtMainTargets:
-        gasResult.smtMainTargets && gasResult.smtMainTargets.length > 0
-          ? gasResult.smtMainTargets
-          : gviz.smtMainTargets,
+      smtMainTargets: mergedMainTargets,
+      clusterTargets: mergedClusterTargets,
+      ...(gviz.deptAchievements && gviz.deptAchievements.length > 0
+        ? { deptAchievements: gviz.deptAchievements }
+        : {}),
       weeklyTargets: gasHasWeeklyTargets ? gasResult.weeklyTargets : gviz.weeklyTargets,
       weeklyStoreTargets:
         gasResult.weeklyStoreTargets && gasResult.weeklyStoreTargets.some((n) => n > 0)
@@ -1041,7 +1450,7 @@ export async function fetchLiveSmtFromAppsScript(
         gasResult.remoteAccounts && gasResult.remoteAccounts.length > 0
           ? gasResult.remoteAccounts
           : gviz.remoteAccounts,
-      ...(useGasSummary ? {} : { topPerformers: undefined, managerResume: undefined }),
+      ...(mergedManagerResume ? { managerResume: mergedManagerResume } : { topPerformers: undefined, managerResume: undefined }),
     };
   }
 
@@ -1316,11 +1725,16 @@ export function computeManagerResumeAndTop3(
   smtMainTargets: SmtMainTarget[],
   deptTargets: SmtDeptTarget[],
   weeklyTargets: number[],
+  explicitClusterTargets?: Record<string, number>,
+  explicitStoreTarget = 0,
+  deptAchievements?: ManagerDeptAchievementItem[],
 ): { topPerformers: TopSmtPerformer[]; managerResume: ManagerResumeSummary } {
-  let targetStore = 0;
+  let targetStore = Number(explicitStoreTarget || 0);
   let stdTargetPerSmt = 0;
   let explicitFurnTarget = 0;
   let explicitAccTarget = 0;
+
+  const clusterTargets = extractClusterTargetsFromMainTargets(smtMainTargets, explicitClusterTargets);
 
   for (const row of smtMainTargets) {
     const lbl = String(row.label || "").toUpperCase();
@@ -1350,14 +1764,26 @@ export function computeManagerResumeAndTop3(
       targetStore = deptTotalValueSum;
     } else {
       for (const row of smtMainTargets) {
-        targetStore += Number(row.value || 0);
+        if (!normalizeSmtCluster(row.label.replace(/^TARGET[\s_:-]+/i, ""))) {
+          targetStore += Number(row.value || 0);
+        }
       }
     }
   }
 
   const weeklyTargetSum = weeklyTargets.reduce((s, n) => s + Number(n || 0), 0);
+  const clusterVals = Object.values(clusterTargets).filter((v) => v > 0);
+  const avgClusterTarget =
+    clusterVals.length > 0
+      ? Math.round(clusterVals.reduce((s, v) => s + v, 0) / clusterVals.length)
+      : 0;
   if (stdTargetPerSmt <= 0) {
-    stdTargetPerSmt = deptPerSmtSum > 0 ? deptPerSmtSum : weeklyTargetSum;
+    stdTargetPerSmt =
+      avgClusterTarget > 0
+        ? avgClusterTarget
+        : deptPerSmtSum > 0
+          ? deptPerSmtSum
+          : weeklyTargetSum;
   }
 
   const furnTarget80 = explicitFurnTarget > 0 ? explicitFurnTarget : Math.round(stdTargetPerSmt * 0.8);
@@ -1366,7 +1792,13 @@ export function computeManagerResumeAndTop3(
   let mtdWeeklyTotal = 0;
   let mtdDeptTotal = 0;
   let mtdFurnAccTotal = 0;
-  const stdCompliantList: Array<{ nik: string; name: string; actual: number }> = [];
+  const stdCompliantList: Array<{
+    nik: string;
+    name: string;
+    cluster?: string | null;
+    target?: number;
+    actual: number;
+  }> = [];
   let stdCompliantActualTotal = 0;
   const mixItems: ManagerMix8020Item[] = [];
   let mixAchievedCount = 0;
@@ -1387,7 +1819,11 @@ export function computeManagerResumeAndTop3(
     mtdDeptTotal += dSum;
     mtdFurnAccTotal += furnAccSum;
 
-    const smtActual = Math.max(wSum, dSum);
+    const smtActual = Math.max(wSum, dSum) || Number(st.clusterSales || 0);
+    const smtCluster = normalizeSmtCluster(st.cluster);
+    const smtTarget =
+      resolveSmtClusterTarget(smtCluster, st.clusterTarget, clusterTargets) ?? stdTargetPerSmt;
+
     rankedAll.push({
       rank: 0,
       nik: st.nik,
@@ -1398,14 +1834,22 @@ export function computeManagerResumeAndTop3(
       commser: st.commser ?? null,
     });
 
-    if (stdTargetPerSmt > 0 ? smtActual >= stdTargetPerSmt : smtActual > 0) {
-      stdCompliantList.push({ nik: st.nik, name: st.name, actual: smtActual });
+    if (smtTarget > 0 ? smtActual >= smtTarget : smtActual > 0) {
+      stdCompliantList.push({
+        nik: st.nik,
+        name: st.name,
+        cluster: smtCluster,
+        target: smtTarget,
+        actual: smtActual,
+      });
       stdCompliantActualTotal += smtActual;
     }
 
+    const perSmtFurn80 = explicitFurnTarget > 0 ? explicitFurnTarget : Math.round(smtTarget * 0.8);
+    const perSmtAcc20 = explicitAccTarget > 0 ? explicitAccTarget : Math.round(smtTarget * 0.2);
     let mixMet = false;
-    if (furnTarget80 > 0 && accTarget20 > 0) {
-      mixMet = furn >= furnTarget80 && acc >= accTarget20;
+    if (perSmtFurn80 > 0 && perSmtAcc20 > 0) {
+      mixMet = furn >= perSmtFurn80 && acc >= perSmtAcc20;
     } else if (furn > 0 && acc > 0) {
       const mixTotal = furn + acc;
       mixMet = furn / mixTotal >= 0.8 || acc / mixTotal >= 0.2;
@@ -1478,11 +1922,13 @@ export function computeManagerResumeAndTop3(
       targetStore,
       mtdStore,
       stdTargetPerSmt,
+      ...(Object.keys(clusterTargets).length > 0 ? { clusterTargets } : {}),
       stdCompliantCount: stdCompliantList.length,
       totalSmtCount: accounts.length,
       stdCompliantActualTotal,
       stdCompliantList,
       weeklyRankings,
+      ...(deptAchievements && deptAchievements.length > 0 ? { deptAchievements } : {}),
       mix8020: {
         furnitureTarget80: furnTarget80,
         accessorisTarget20: accTarget20,
@@ -1696,11 +2142,21 @@ export function loadSmtDashboardData(): SmtDashboardData {
   }
 
   const weeklyTargets = [0, 0, 0, 0, 0, 0];
+  const clusterTargets = extractClusterTargetsFromMainTargets(smtMainTargets, DEFAULT_CLUSTER_TARGETS);
+  const effectiveMainTargets =
+    smtMainTargets.length > 0
+      ? smtMainTargets
+      : (["REGULER", "APS", "NEW COMER", "RUPA-RUPA"] as const).map((k) => ({
+          label: k,
+          value: clusterTargets[k],
+        }));
+
   const resumePkg = computeManagerResumeAndTop3(
     accountsList,
-    smtMainTargets,
+    effectiveMainTargets,
     deptTargets,
     weeklyTargets,
+    clusterTargets,
   );
 
   cachedDashboardData = {
@@ -1708,7 +2164,8 @@ export function loadSmtDashboardData(): SmtDashboardData {
     accounts: accountsList,
     authAccounts: Array.from(authAccountsByNik.values()),
     deptTargets,
-    smtMainTargets,
+    smtMainTargets: effectiveMainTargets,
+    clusterTargets,
     weeklyTargets,
     furniproTarget: SMT_FURNIPRO_TARGET,
     commserTarget: SMT_COMMSER_TARGET,
