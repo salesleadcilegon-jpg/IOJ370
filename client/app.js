@@ -729,6 +729,27 @@ function syncWalkJoystickVisibility() {
     delete document.body.dataset.walkMobile;
     resetWalkJoystick();
   }
+  syncSmtDockLabel();
+}
+
+function isMobileCompactViewport() {
+  return window.innerWidth <= 680;
+}
+
+function syncSmtDockLabel() {
+  if (!smtDockLabel) return;
+  const vCount = worldData?.villagers?.length ?? 34;
+  if (isMobileCompactViewport()) {
+    smtDockLabel.textContent = document.body.dataset.walkMobile === "1" ? `${vCount} SMT` : `Daftar ${vCount} SMT`;
+  } else {
+    smtDockLabel.textContent = `Daftar ${vCount} SMT · Klik Karakter untuk 3D Hologram`;
+  }
+}
+
+function collapseMobileSidebarIfNeeded() {
+  if (isMobileCompactViewport()) {
+    syncSidebarCollapseState(true);
+  }
 }
 
 let activeSidebarTargetBtn = camPanBtn || null;
@@ -3221,11 +3242,13 @@ avatarDialog?.querySelector('[data-cb-action="wave"]')?.addEventListener("click"
 syncAvatarSwatchDot(engine?.getLocalAppearance?.() || characterBuilder?.getAppearance?.());
 syncAuthButtonUI();
 
-if (window.innerWidth <= 680) {
+let lastWasMobileCompact = isMobileCompactViewport();
+if (lastWasMobileCompact) {
   syncSidebarCollapseState(true);
 } else {
   requestAnimationFrame(() => moveSidebarIndicatorTo(getCameraModeButton(currentCamMode)));
 }
+syncSmtDockLabel();
 
 sidebarToggleBtn?.addEventListener("click", () => {
   const isNowCollapsed = !hudSidebar?.classList.contains("is-collapsed");
@@ -3243,18 +3266,21 @@ if (typeof ResizeObserver !== "undefined" && hudSidebarList) {
 infoCenterBtn?.addEventListener("click", () => {
   moveSidebarIndicatorTo(infoCenterBtn);
   infoCenterBtn.blur();
+  collapseMobileSidebarIfNeeded();
   openInfoCenterDialog(false);
 });
 
 managerInfoBtn?.addEventListener("click", () => {
   moveSidebarIndicatorTo(managerInfoBtn);
   managerInfoBtn.blur();
+  collapseMobileSidebarIfNeeded();
   openInfoCenterDialog(false);
 });
 
 mgrResumeBtn?.addEventListener("click", () => {
   moveSidebarIndicatorTo(mgrResumeBtn);
   mgrResumeBtn.blur();
+  collapseMobileSidebarIfNeeded();
   openInfoCenterDialog(true);
 });
 
@@ -3366,6 +3392,7 @@ infoCenterDialog?.addEventListener("close", () => {
 venuesBtn?.addEventListener("click", () => {
   moveSidebarIndicatorTo(venuesBtn);
   venuesBtn.blur();
+  collapseMobileSidebarIfNeeded();
   openVenueDialog(activeVenueId);
 });
 venueCloseBtn?.addEventListener("click", closeVenueDialog);
@@ -3579,12 +3606,14 @@ mgrAnnClearBtn?.addEventListener("click", async () => {
 accountSwitchBtn?.addEventListener("click", () => {
   moveSidebarIndicatorTo(accountSwitchBtn);
   accountSwitchBtn.blur();
+  collapseMobileSidebarIfNeeded();
   logoutCurrentSession();
 });
 
 avatarBtn?.addEventListener("click", () => {
   moveSidebarIndicatorTo(avatarBtn);
   avatarBtn?.blur();
+  collapseMobileSidebarIfNeeded();
   if (!smtAuthSession) {
     openAuthGate({ showCharStep: false });
     return;
@@ -3607,11 +3636,13 @@ window.__geminIslandCharacterBuilder = characterBuilder;
 camPanBtn?.addEventListener("click", () => {
   moveSidebarIndicatorTo(camPanBtn);
   engine.setDragMode("pan");
+  collapseMobileSidebarIfNeeded();
 });
 
 camOrbitBtn?.addEventListener("click", () => {
   moveSidebarIndicatorTo(camOrbitBtn);
   engine.setDragMode("orbit");
+  collapseMobileSidebarIfNeeded();
 });
 
 camWalkBtn?.addEventListener("click", () => {
@@ -3619,16 +3650,19 @@ camWalkBtn?.addEventListener("click", () => {
   hoverCard.hidden = true;
   if (engine.isFirstPerson()) {
     engine.setDragMode("pan");
+    collapseMobileSidebarIfNeeded();
     return;
   }
   engine.setDragMode("walk");
   camWalkBtn.blur();
+  collapseMobileSidebarIfNeeded();
 });
 
 recenterBtn?.addEventListener("click", () => {
   moveSidebarIndicatorTo(recenterBtn);
   engine.recenterCamera();
   engine.setDragMode("pan");
+  collapseMobileSidebarIfNeeded();
 });
 
 window.addEventListener(
@@ -3638,12 +3672,27 @@ window.addEventListener(
       sawTouchInput = true;
       syncWalkJoystickVisibility();
     }
+    if (
+      isMobileCompactViewport() &&
+      hudSidebar &&
+      !hudSidebar.classList.contains("is-collapsed") &&
+      e.target instanceof Node &&
+      !hudSidebar.contains(e.target)
+    ) {
+      syncSidebarCollapseState(true);
+    }
   },
   { passive: true },
 );
 
 window.addEventListener("resize", () => {
+  const nowMobileCompact = isMobileCompactViewport();
+  if (nowMobileCompact !== lastWasMobileCompact) {
+    lastWasMobileCompact = nowMobileCompact;
+    syncSidebarCollapseState(nowMobileCompact);
+  }
   syncWalkJoystickVisibility();
+  syncSmtDockLabel();
   moveSidebarIndicatorTo(activeSidebarTargetBtn || getCameraModeButton(currentCamMode));
   if (walkEscHintBtn) {
     walkEscHintBtn.hidden = isOgCapture || currentCamMode !== "walk" || isMobileWalkViewport();
@@ -3814,13 +3863,10 @@ function applyIncomingWorldSnapshot(nextWorld) {
   const prevAnnKey = lastAnnouncementKey;
   worldData = nextWorld;
   const smtBuildings = (worldData?.creations || []).filter((c) => Boolean(c.smtAccount)).length;
-  const vCount = worldData?.villagers?.length ?? 34;
   if (islandBrandSub) {
     islandBrandSub.textContent = `${smtBuildings || 34} Gedung SMT · Pusat Info J370`;
   }
-  if (smtDockLabel) {
-    smtDockLabel.textContent = `Daftar ${vCount} SMT · Klik Karakter untuk 3D Hologram`;
-  }
+  syncSmtDockLabel();
   populateSmtDatalist();
   syncGateManagerUI();
   engine.applyWorldSnapshot(worldData);
